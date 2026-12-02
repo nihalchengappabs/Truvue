@@ -1,14 +1,19 @@
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js';
+import { PLYLoader } from 'https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/loaders/PLYLoader.js';
 
 const canvas = document.querySelector('#sceneCanvas');
 const stage = document.querySelector('#viewerStage');
 const toast = document.querySelector('#toast');
 const overlay = document.querySelector('#processingOverlay');
 const mediaInput = document.querySelector('#mediaInput');
+const resultInput = document.querySelector('#resultInput');
 const dropzone = document.querySelector('#dropzone');
 const files = [];
-let colorMode = 'confidence';
-let pointObject;
+const MAX_FILE_BYTES = 150 * 1024 * 1024;
+const MAX_POINTS = 120_000;
+let colorMode = 'reliability';
+let pointObject = null;
+let currentCloud = null;
 let drag = null;
 let toastTimer;
 
@@ -22,172 +27,376 @@ const cloud = new THREE.Group();
 scene.add(cloud);
 
 function resize() {
-  const w = Math.max(stage.clientWidth, 1), h = Math.max(stage.clientHeight, 1);
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
+  const width = Math.max(stage.clientWidth, 1);
+  const height = Math.max(stage.clientHeight, 1);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
   camera.updateProjectionMatrix();
-  renderer.render(scene, camera);
 }
-window.addEventListener('resize', resize);
 
-function animate() {
-  requestAnimationFrame(animate);
-  renderer.render(scene, camera);
-}
+window.addEventListener('resize', resize);
+new ResizeObserver(resize).observe(stage);
+function animate() { requestAnimationFrame(animate); renderer.render(scene, camera); }
 animate();
 
-const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
-function confidenceColor(value) {
+const clamp = (value, min = 0, max = 1) => Math.max(min, Math.min(max, value));
+const titleTag = document.querySelector('#sceneTitle .demo-tag');
+
+function reliabilityColor(value) {
   const v = clamp(value);
-  const stops = [[0.91, 0.39, 0.30], [0.94, 0.72, 0.35], [0.42, 0.78, 0.55]];
+  const stops = [[0.88, 0.31, 0.25], [0.94, 0.69, 0.31], [0.36, 0.73, 0.48]];
   const p = v < 0.5 ? v * 2 : (v - 0.5) * 2;
   const left = v < 0.5 ? stops[0] : stops[1];
   const right = v < 0.5 ? stops[1] : stops[2];
-  return new THREE.Color(left[0] + (right[0] - left[0]) * p, left[1] + (right[1] - left[1]) * p, left[2] + (right[2] - left[2]) * p);
+  return new THREE.Color(
+    left[0] + (right[0] - left[0]) * p,
+    left[1] + (right[1] - left[1]) * p,
+    left[2] + (right[2] - left[2]) * p,
+  );
 }
 
-function renderCloud(samples, name, simulated = true) {
-  if (pointObject) cloud.remove(pointObject);
-  const positions = [], confidence = [], sourceColors = [];
-  const width = samples.width, height = samples.height, data = samples.data;
-  const step = Math.max(1, Math.ceil(Math.sqrt((width * height) / 6500)));
-  const aspect = width / height;
-  const spanX = 3.6, spanY = spanX / Math.max(aspect, 0.45);
-  let confSum = 0;
-  for (let y = 1; y < height - 1; y += step) {
-    for (let x = 1; x < width - 1; x += step) {
-      const i = (y * width + x) * 4;
-      const r = data[i] / 255, g = data[i + 1] / 255, b = data[i + 2] / 255;
-      const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-      const dx = Math.abs(data[i + 4] - data[i - 4]) / 255;
-      const dy = Math.abs(data[i + width * 4] - data[i - width * 4]) / 255;
-      const edge = clamp((dx + dy) * 1.9);
-      const noise = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
-      const conf = clamp(0.83 - edge * 0.38 - (1 - lum) * 0.12 + noise * 0.09, 0.12, 0.98);
-      const px = (x / width - 0.5) * spanX;
-      const py = (0.5 - y / height) * spanY;
-      const pz = (lum - 0.5) * 0.75 + (noise - 0.5) * 0.13;
-      positions.push(px, py, pz);
-      confidence.push(conf);
-      sourceColors.push(r, g, b);
-      confSum += conf;
+function disposeCloud() {
+  if (!pointObject) return;
+  cloud.remove(pointObject);
+  pointObject.geometry.dispose();
+  pointObject.material.dispose();
+  pointObject = null;
+}
+
+function drawCloud() {
+  if (!currentCloud) return;
+  disposeCloud();
+  const { positions, scores } = currentCloud;
+  const colors = new Float32Array((positions.length / 3) * 3);
+  if (colorMode === 'reliability' && scores) {
+    for (let i = 0; i < scores.length; i++) {
+      const color = reliabilityColor(scores[i]);
+      colors[i * 3] = color.r;
+      colors[i * 3 + 1] = color.g;
+      colors[i * 3 + 2] = color.b;
+    }
+  } else {
+    for (let i = 0; i < positions.length / 3; i++) {
+      colors[i * 3] = 0.66;
+      colors[i * 3 + 1] = 0.77;
+      colors[i * 3 + 2] = 0.7;
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('confidence', new THREE.Float32BufferAttribute(confidence, 1));
-  geometry.setAttribute('sourceColor', new THREE.Float32BufferAttribute(sourceColors, 3));
-  const colorArray = new Float32Array(confidence.length * 3);
-  confidence.forEach((c, i) => {
-    const col = colorMode === 'confidence' ? confidenceColor(c) : new THREE.Color(sourceColors[i * 3], sourceColors[i * 3 + 1], sourceColors[i * 3 + 2]).lerp(new THREE.Color(0.65, 0.8, 0.7), 0.38);
-    colorArray[i * 3] = col.r; colorArray[i * 3 + 1] = col.g; colorArray[i * 3 + 2] = col.b;
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geometry.computeBoundingSphere();
+  const radius = Math.max(geometry.boundingSphere?.radius || 1, 0.1);
+  const material = new THREE.PointsMaterial({
+    size: clamp(radius * 0.003, 0.008, 0.035),
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.96,
+    sizeAttenuation: true,
   });
-  geometry.setAttribute('color', new THREE.BufferAttribute(colorArray, 3));
-  const material = new THREE.PointsMaterial({ size: 0.023, vertexColors: true, transparent: true, opacity: 0.94, sizeAttenuation: true });
   pointObject = new THREE.Points(geometry, material);
   cloud.add(pointObject);
-  cloud.rotation.set(-0.09, -0.22, 0);
-  camera.position.set(0, 0.12, Math.max(5, spanY * 2.15));
+  cloud.rotation.set(-0.12, -0.32, 0);
+  camera.position.set(0, 0.1, Math.max(4.5, radius * 2.6));
+  camera.near = Math.max(0.01, radius / 500);
+  camera.far = Math.max(100, radius * 20);
   camera.lookAt(0, 0, 0);
-  const count = confidence.length;
-  const mean = Math.round(confSum / Math.max(count, 1) * 100);
-  document.querySelector('#pointCount').textContent = count.toLocaleString();
-  document.querySelector('#mappedPoints').textContent = count.toLocaleString();
-  document.querySelector('#confidenceValue').innerHTML = `${mean}<small>%</small>`;
-  document.querySelector('#sceneTitle').innerHTML = `${escapeHtml(name)} <span class="demo-tag">${simulated ? 'DEMO' : 'SIMULATED'}</span>`;
+  camera.updateProjectionMatrix();
   resize();
 }
 
-function escapeHtml(value) {
-  return value.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+function updateResultUI(name, count, unit, scoreKind, errorMessage = '') {
+  document.querySelector('#emptyView').classList.toggle('hidden', Boolean(currentCloud));
+  document.querySelector('#pointCount').textContent = count.toLocaleString();
+  document.querySelector('#mappedPoints').textContent = count.toLocaleString();
+  document.querySelector('#sceneTitle').firstChild.textContent = `${name} `;
+  const noReliability = !scoreKind || Boolean(errorMessage);
+  titleTag.textContent = noReliability ? 'NO SCORE' : 'IMPORTED';
+  titleTag.classList.toggle('warning-tag', noReliability);
+  document.querySelector('#resultFileText').textContent = `${count.toLocaleString()} points · ${unit} · ${name}`;
+  document.querySelector('#resultFile').classList.add('loaded');
+  document.querySelector('#clearResult').disabled = false;
+  document.querySelector('#stageNote').querySelector('span:last-child').textContent = errorMessage
+    ? errorMessage
+    : scoreKind === 'relative error'
+      ? 'Colors rank the imported error values; they are not probabilities.'
+      : scoreKind === 'confidence score'
+        ? 'Colors show the confidence scores carried in this file; not calibrated probabilities.'
+        : 'No reliability values were supplied; points are shown in neutral color.';
+  document.querySelector('#reliabilityValue').textContent = scoreKind || 'Not supplied';
+  document.querySelector('#reliabilityNote').textContent = scoreKind ? 'as provided by imported data' : 'points shown in neutral color';
+  document.querySelector('#lastUpdated').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function makeSampleScene() {
-  const w = 120, h = 80, data = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = (y * w + x) * 4;
-    const nx = x / w, ny = y / h;
-    const wall = ny < 0.69;
-    let lum = wall ? 0.56 + 0.14 * Math.sin(nx * 6) + 0.05 * Math.cos(ny * 18) : 0.32 + (ny - 0.69) * 1.5;
-    const box = nx > 0.36 && nx < 0.7 && ny > 0.42 && ny < 0.73;
-    if (box) lum += (nx < 0.53 ? 0.2 : -0.08) + Math.max(0, 0.7 - ny) * 0.12;
-    const orb = ((nx - 0.79) ** 2 / 0.007 + (ny - 0.57) ** 2 / 0.018) < 1;
-    if (orb) lum = 0.76 - (nx - 0.79) * 2;
-    lum = clamp(lum + (Math.sin(x * 4.2 + y * 1.8) * 0.018), 0, 1);
-    data[i] = Math.round(lum * (wall ? 154 : 112)); data[i + 1] = Math.round(lum * (wall ? 191 : 156)); data[i + 2] = Math.round(lum * (wall ? 164 : 119)); data[i + 3] = 255;
+function normalizePointData(inputPositions, inputScores, scoreKind, unit, name) {
+  if (!inputPositions || inputPositions.length < 3 || inputPositions.length % 3 !== 0) {
+    throw new Error('The file does not contain valid XYZ point coordinates.');
   }
-  renderCloud({ width: w, height: h, data }, 'Sample scene', true);
+  const sourceCount = inputPositions.length / 3;
+  const stride = Math.max(1, Math.ceil(sourceCount / MAX_POINTS));
+  const keptPositions = [];
+  const keptScores = inputScores ? [] : null;
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < sourceCount; i += stride) {
+    const x = Number(inputPositions[i * 3]);
+    const y = Number(inputPositions[i * 3 + 1]);
+    const z = Number(inputPositions[i * 3 + 2]);
+    if (![x, y, z].every(Number.isFinite)) continue;
+    keptPositions.push(x, y, z);
+    if (keptScores) keptScores.push(inputScores[i]);
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
+  }
+  if (keptPositions.length < 3) throw new Error('No finite XYZ points were found in this file.');
+  const centerX = (minX + maxX) / 2, centerY = (minY + maxY) / 2, centerZ = (minZ + maxZ) / 2;
+  const span = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6);
+  const scale = 3.8 / span;
+  const positions = new Float32Array(keptPositions.length);
+  for (let i = 0; i < keptPositions.length; i += 3) {
+    positions[i] = (keptPositions[i] - centerX) * scale;
+    positions[i + 1] = (keptPositions[i + 1] - centerY) * scale;
+    positions[i + 2] = (keptPositions[i + 2] - centerZ) * scale;
+  }
+  currentCloud = { positions, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind };
+  cloud.rotation.set(-0.12, -0.32, 0);
+  drawCloud();
+  updateResultUI(name, positions.length / 3, unit, scoreKind);
 }
 
-async function getFrame(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const video = file.type.startsWith('video/');
-    const source = video ? document.createElement('video') : new Image();
-    source.muted = true; source.playsInline = true; source.src = url;
-    await new Promise((resolve, reject) => {
-      source.onload = resolve;
-      source.onerror = reject;
-      source.onloadeddata = resolve;
-    });
-    if (video && source.currentTime < 0.05) {
-      await new Promise(resolve => { source.currentTime = Math.min(0.3, source.duration || 0.3); source.onseeked = resolve; setTimeout(resolve, 700); });
+function percentile(values, q = 0.95) {
+  const finite = values.map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+  if (!finite.length) return 0;
+  return finite[Math.min(finite.length - 1, Math.floor((finite.length - 1) * q))];
+}
+
+function normalizeScores(values, kind) {
+  if (!values || !values.length) return { scores: null, kind: '' };
+  const finite = values.map(Number);
+  if (!finite.every(Number.isFinite)) throw new Error('Reliability values must all be finite numbers.');
+  if (kind === 'confidence score') {
+    const max = finite.reduce((value, current) => Math.max(value, current), -Infinity);
+    const divisor = max > 1 && max <= 100 ? 100 : 1;
+    return { scores: finite.map(value => clamp(value / divisor)), kind };
+  }
+  if (finite.some(value => value < 0)) throw new Error('Error values and error bounds must be zero or greater.');
+  const upper = percentile(finite, 0.95);
+  const scale = upper > 0 ? upper : finite.reduce((value, current) => Math.max(value, Math.abs(current)), 1);
+  return { scores: finite.map(value => 1 - clamp(value / scale)), kind: 'relative error' };
+}
+
+function fromTruvueJson(data, name) {
+  let positions;
+  let rawScores = null;
+  let scoreKind = '';
+  let unit = typeof data.unit === 'string' ? data.unit : 'unit';
+  if (Array.isArray(data.xyz)) {
+    positions = data.xyz;
+    if (Array.isArray(data.confidence)) { rawScores = data.confidence; scoreKind = 'confidence score'; }
+    else if (Array.isArray(data.reliability)) { rawScores = data.reliability; scoreKind = 'confidence score'; }
+    else if (Array.isArray(data.upper)) { rawScores = data.upper; scoreKind = 'error bound'; }
+    else if (Array.isArray(data.err)) { rawScores = data.err; scoreKind = 'error'; }
+  } else if (Array.isArray(data.points)) {
+    positions = [];
+    const scores = [];
+    let scoreKey = '';
+    let tupleScores = false;
+    for (const point of data.points) {
+      if (Array.isArray(point)) {
+        positions.push(point[0], point[1], point[2]);
+        if (point.length > 3) { scores.push(point[3]); tupleScores = true; }
+      } else if (point && typeof point === 'object') {
+        positions.push(point.x, point.y, point.z);
+        const key = ['confidence', 'reliability', 'upper', 'error', 'err'].find(candidate => Number.isFinite(Number(point[candidate])));
+        if (key) {
+          if (scoreKey && key !== scoreKey) throw new Error('Point objects use mixed reliability fields.');
+          scoreKey = key;
+          scores.push(point[key]);
+        }
+      } else throw new Error('Each point must be an XYZ array or an object with x, y, z.');
     }
-    const w = video ? source.videoWidth : source.naturalWidth, h = video ? source.videoHeight : source.naturalHeight;
-    const scale = Math.min(1, 120 / Math.max(w, h));
-    const c = document.createElement('canvas'); c.width = Math.max(3, Math.round(w * scale)); c.height = Math.max(3, Math.round(h * scale));
-    const ctx = c.getContext('2d', { willReadFrequently: true }); ctx.drawImage(source, 0, 0, c.width, c.height);
-    return { width: c.width, height: c.height, data: ctx.getImageData(0, 0, c.width, c.height).data };
-  } finally { URL.revokeObjectURL(url); }
+    if (scores.length && scores.length !== data.points.length) throw new Error('Reliability values must be present for every point.');
+    if (scores.length) {
+      rawScores = scores;
+      scoreKind = tupleScores || ['confidence', 'reliability'].includes(scoreKey) ? 'confidence score' : scoreKey.includes('err') || scoreKey === 'error' ? 'error' : 'error bound';
+    } else if (data.points.length && data.points.every(point => Array.isArray(point) && point.length > 3)) {
+      rawScores = data.points.map(point => point[3]);
+      scoreKind = 'confidence score';
+    }
+  } else throw new Error('Expected a Truvue JSON file with xyz coordinates or a points array.');
+  if (rawScores && rawScores.length !== positions.length / 3) throw new Error('Coordinate and reliability counts do not match.');
+  const normalized = normalizeScores(rawScores, scoreKind);
+  normalizePointData(positions, normalized.scores, normalized.kind, unit, name);
 }
 
-function formatSize(bytes) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`; }
-function updateFileList() {
-  const list = document.querySelector('#fileList');
-  document.querySelector('#fileCount').textContent = files.length;
-  document.querySelector('#sceneCount').textContent = String(files.length || 1).padStart(2, '0');
-  if (!files.length) { list.className = 'file-list empty-files'; list.innerHTML = '<span class="empty-icon">▧</span><span>Your photos and videos will appear here.</span>'; return; }
-  list.className = 'file-list';
-  list.innerHTML = files.map((f, i) => `<div class="file-row"><span class="file-thumb">${f.type.startsWith('image/') ? `<img src="${f.url}" alt="" />` : '▶'}</span><span class="file-meta"><b>${escapeHtml(f.name)}</b><small>${formatSize(f.size)} · ${f.type.startsWith('video/') ? 'Video' : 'Image'}</small></span><span class="file-ready">Added</span><button class="file-remove" aria-label="Remove ${escapeHtml(f.name)}" data-remove="${i}">×</button></div>`).join('');
-  list.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => { const [gone] = files.splice(Number(button.dataset.remove), 1); URL.revokeObjectURL(gone.url); updateFileList(); if (!files.length) makeSampleScene(); }));
+function findPlyScore(geometry) {
+  const attributes = geometry.attributes;
+  const direct = ['confidence', 'reliability', 'score'].find(key => attributes[key]);
+  if (direct) return { values: Array.from(attributes[direct].array), kind: 'confidence score' };
+  const error = ['upper', 'error', 'err', 'uncertainty'].find(key => attributes[key]);
+  if (error) return { values: Array.from(attributes[error].array), kind: error === 'upper' ? 'error bound' : 'error' };
+  return { values: null, kind: '' };
 }
 
-function showToast(message) { toast.textContent = message; toast.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('show'), 2900); }
-async function addFiles(fileList) {
-  const accepted = [...fileList].filter(f => f.type.startsWith('image/') || f.type.startsWith('video/'));
-  if (!accepted.length) { showToast('Choose an image or video to preview.'); return; }
-  const tooBig = accepted.filter(f => f.size > 150 * 1024 * 1024);
-  if (tooBig.length) { showToast(`${tooBig[0].name} is over the 150 MB limit.`); return; }
-  accepted.forEach(file => files.push({ ...file, name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file), raw: file }));
-  updateFileList();
+async function loadResult(file) {
+  if (file.size > MAX_FILE_BYTES) throw new Error('The 3D result is over the 150 MB file limit.');
+  const extension = file.name.split('.').pop().toLowerCase();
+  document.querySelector('#processingTitle').textContent = 'Loading point cloud';
+  document.querySelector('#processingDetail').textContent = 'Validating coordinates and reliability data…';
   overlay.classList.add('show');
   try {
-    const frame = await getFrame(files[files.length - accepted.length].raw);
-    await new Promise(r => setTimeout(r, 450));
-    renderCloud(frame, files[files.length - accepted.length].name.replace(/\.[^.]+$/, ''), true);
-    document.querySelector('#lastUpdated').textContent = 'Just now';
-    showToast('Simulated 3D preview ready. Geometry and confidence are illustrative.');
-  } catch (e) {
-    showToast('Could not read that file. Try a different image or video.');
-    console.error(e);
-  } finally { overlay.classList.remove('show'); mediaInput.value = ''; }
+    if (extension === 'json') {
+      const data = JSON.parse(await file.text());
+      fromTruvueJson(data, file.name.replace(/\.json$/i, ''));
+    } else if (extension === 'ply') {
+      const geometry = new PLYLoader().parse(await file.arrayBuffer());
+      const position = geometry.getAttribute('position');
+      if (!position) throw new Error('The PLY file has no vertex coordinates.');
+      const scalar = findPlyScore(geometry);
+      const normalized = normalizeScores(scalar.values, scalar.kind);
+      normalizePointData(position.array, normalized.scores, normalized.kind, 'file units', file.name.replace(/\.ply$/i, ''));
+      geometry.dispose();
+    } else throw new Error('Choose a .json Truvue result or .ply point cloud.');
+    document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
+    showToast('Point cloud loaded from the selected file.');
+  } catch (error) {
+    console.error(error);
+    showToast(error instanceof SyntaxError ? 'The JSON file could not be parsed.' : error.message || 'Could not load that point cloud.');
+  } finally {
+    overlay.classList.remove('show');
+    resultInput.value = '';
+  }
 }
 
-mediaInput.addEventListener('change', e => addFiles(e.target.files));
-dropzone.addEventListener('dragover', e => { e.preventDefault(); dropzone.classList.add('dragover'); });
+function escapeHtml(value) {
+  return value.replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+}
+
+function formatSize(bytes) {
+  return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function updateCaptureList() {
+  const list = document.querySelector('#fileList');
+  const count = files.length;
+  document.querySelector('#fileCount').textContent = count;
+  document.querySelector('#sceneCount').textContent = String(count).padStart(2, '0');
+  document.querySelector('#sceneNavCount').textContent = String(count).padStart(2, '0');
+  document.querySelector('#clearFiles').disabled = count === 0;
+  document.querySelector('#captureStatus').textContent = count
+    ? `${count} capture${count === 1 ? '' : 's'} staged locally. Start a reconstruction engine to turn them into 3D.`
+    : 'No captures selected.';
+  if (!count) {
+    list.className = 'file-list empty-files';
+    list.innerHTML = '<span class="empty-icon">▧</span><span>Your selected photos and videos will appear here.</span>';
+    return;
+  }
+  list.className = 'file-list';
+  list.innerHTML = files.map((file, index) => `<div class="file-row"><span class="file-thumb">${file.type.startsWith('image/') ? `<img src="${file.url}" alt="" />` : '▶'}</span><span class="file-meta"><b>${escapeHtml(file.name)}</b><small>${formatSize(file.size)} · ${file.type.startsWith('video/') ? 'Video' : 'Image'}</small></span><span class="file-ready">Staged</span><button class="file-remove" aria-label="Remove ${escapeHtml(file.name)}" data-remove="${index}">×</button></div>`).join('');
+  list.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => {
+    const [removed] = files.splice(Number(button.dataset.remove), 1);
+    URL.revokeObjectURL(removed.url);
+    updateCaptureList();
+  }));
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3600);
+}
+
+const captureExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm', 'mov']);
+function isCapture(file) {
+  const extension = file.name.split('.').pop().toLowerCase();
+  return file.type.startsWith('image/') || file.type.startsWith('video/') || captureExtensions.has(extension);
+}
+
+function addCaptures(fileList) {
+  const selected = [...fileList];
+  const accepted = selected.filter(isCapture);
+  const tooLarge = accepted.find(file => file.size > MAX_FILE_BYTES);
+  if (tooLarge) { showToast(`${tooLarge.name} is over the 150 MB per-file limit.`); return; }
+  const existingNames = new Set(files.map(file => `${file.name}:${file.size}`));
+  const unique = accepted.filter(file => !existingNames.has(`${file.name}:${file.size}`));
+  if (!unique.length) { showToast(accepted.length ? 'Those capture files are already in this set.' : 'Choose JPG, PNG, WEBP, MP4, WEBM or MOV files.'); return; }
+  unique.forEach(file => files.push({ name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) }));
+  updateCaptureList();
+  showToast(`${unique.length} capture${unique.length === 1 ? '' : 's'} staged locally. No reconstruction has run.`);
+  mediaInput.value = '';
+}
+
+mediaInput.addEventListener('change', event => addCaptures(event.target.files));
+dropzone.addEventListener('dragover', event => { event.preventDefault(); dropzone.classList.add('dragover'); });
 dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
-dropzone.addEventListener('drop', e => { e.preventDefault(); dropzone.classList.remove('dragover'); addFiles(e.dataTransfer.files); });
-document.querySelector('#clearFiles').addEventListener('click', () => { files.splice(0).forEach(f => URL.revokeObjectURL(f.url)); updateFileList(); makeSampleScene(); showToast('Scene inputs cleared.'); });
-document.querySelector('#newScene').addEventListener('click', () => { document.querySelector('#mediaInput').click(); });
-document.querySelector('#confidenceMode').addEventListener('click', () => { colorMode = 'confidence'; document.querySelector('#confidenceMode').classList.add('selected'); document.querySelector('#pointsMode').classList.remove('selected'); refreshCurrent(); });
-document.querySelector('#pointsMode').addEventListener('click', () => { colorMode = 'points'; document.querySelector('#pointsMode').classList.add('selected'); document.querySelector('#confidenceMode').classList.remove('selected'); refreshCurrent(); });
-document.querySelector('#resetView').addEventListener('click', () => { cloud.rotation.set(-0.09, -0.22, 0); camera.position.set(0, 0.12, 6.3); camera.lookAt(0, 0, 0); });
-function refreshCurrent() { if (files.length) getFrame(files[files.length - 1].raw).then(frame => renderCloud(frame, files[files.length - 1].name.replace(/\.[^.]+$/, ''), true)); else makeSampleScene(); }
-for (const id of ['projectsNav', 'measureNav', 'reportsNav']) document.querySelector(`#${id}`).addEventListener('click', () => showToast('More workspace tools are coming soon.'));
+dropzone.addEventListener('drop', event => { event.preventDefault(); dropzone.classList.remove('dragover'); addCaptures(event.dataTransfer.files); });
+document.querySelector('#clearFiles').addEventListener('click', () => {
+  files.splice(0).forEach(file => URL.revokeObjectURL(file.url));
+  updateCaptureList();
+  showToast('Capture set cleared from this browser session.');
+});
 
-canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y }; canvas.setPointerCapture(e.pointerId); });
-canvas.addEventListener('pointermove', e => { if (!drag) return; cloud.rotation.y = drag.ry + (e.clientX - drag.x) * 0.008; cloud.rotation.x = clamp(drag.rx + (e.clientY - drag.y) * 0.008, -1.2, 1.2); });
+function openResultPicker() { resultInput.click(); }
+document.querySelector('#importResult').addEventListener('click', openResultPicker);
+document.querySelector('#stageImport').addEventListener('click', openResultPicker);
+resultInput.addEventListener('change', event => { if (event.target.files[0]) loadResult(event.target.files[0]); });
+
+document.querySelector('#newScene').addEventListener('click', () => mediaInput.click());
+document.querySelector('#reliabilityMode').addEventListener('click', () => {
+  colorMode = 'reliability';
+  document.querySelector('#reliabilityMode').classList.add('selected');
+  document.querySelector('#neutralMode').classList.remove('selected');
+  drawCloud();
+});
+document.querySelector('#neutralMode').addEventListener('click', () => {
+  colorMode = 'neutral';
+  document.querySelector('#neutralMode').classList.add('selected');
+  document.querySelector('#reliabilityMode').classList.remove('selected');
+  drawCloud();
+});
+document.querySelector('#resetView').addEventListener('click', () => {
+  cloud.rotation.set(-0.12, -0.32, 0);
+  if (currentCloud) drawCloud();
+  else { camera.position.set(0, 0.15, 6.3); camera.lookAt(0, 0, 0); }
+});
+document.querySelector('#clearResult').addEventListener('click', () => {
+  currentCloud = null;
+  disposeCloud();
+  document.querySelector('#emptyView').classList.remove('hidden');
+  document.querySelector('#pointCount').textContent = '—';
+  document.querySelector('#mappedPoints').textContent = '0';
+  document.querySelector('#reliabilityValue').textContent = 'Not loaded';
+  document.querySelector('#reliabilityNote').textContent = 'no probability implied';
+  document.querySelector('#sceneTitle').firstChild.textContent = 'No reconstruction loaded ';
+  titleTag.textContent = 'EMPTY';
+  titleTag.classList.remove('warning-tag');
+  document.querySelector('#resultFileText').textContent = 'No output file loaded';
+  document.querySelector('#resultFile').classList.remove('loaded');
+  document.querySelector('#clearResult').disabled = true;
+  document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Photo captures are staged locally. This page does not reconstruct them yet.';
+  drawCloud();
+});
+
+for (const id of ['projectsNav', 'measureNav', 'reportsNav']) {
+  document.querySelector(`#${id}`).addEventListener('click', () => showToast('That workspace view is not part of this first build yet.'));
+}
+
+canvas.addEventListener('pointerdown', event => {
+  drag = { x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y };
+  canvas.setPointerCapture(event.pointerId);
+});
+canvas.addEventListener('pointermove', event => {
+  if (!drag || !currentCloud) return;
+  cloud.rotation.y = drag.ry + (event.clientX - drag.x) * 0.008;
+  cloud.rotation.x = clamp(drag.rx + (event.clientY - drag.y) * 0.008, -1.3, 1.3);
+});
 canvas.addEventListener('pointerup', () => { drag = null; });
-canvas.addEventListener('wheel', e => { e.preventDefault(); camera.position.z = clamp(camera.position.z + e.deltaY * 0.004, 3.5, 12); camera.updateProjectionMatrix(); }, { passive: false });
+canvas.addEventListener('wheel', event => {
+  event.preventDefault();
+  camera.position.z = clamp(camera.position.z + event.deltaY * 0.004, 2.5, 40);
+  camera.updateProjectionMatrix();
+}, { passive: false });
 
-makeSampleScene();
+resize();

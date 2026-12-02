@@ -1,0 +1,22 @@
+/* Real-input workspace states and point-cloud controls. */
+.empty-view{position:absolute;inset:42px 12px 55px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:#d6e2d8;pointer-events:none}
+.empty-view.hidden{display:none}
+.empty-crosshair{width:45px;height:45px;border:1px solid #35483d;border-radius:50%;display:grid;place-items:center;color:#99c9a5;font-size:23px;margin-bottom:12px;background:#17221d}
+.empty-view b{font:600 12px Manrope,sans-serif}
+.empty-view p{font-size:9px;line-height:1.6;color:#9aa99f;max-width:240px;margin:6px 0 12px}
+.stage-import-button{pointer-events:auto;border:1px solid #52745d;background:#23372b;color:#d9eddd;border-radius:5px;padding:7px 11px;font-size:9px}
+.stage-import-button:hover{background:#314b39}
+.warning-tag{color:#976848;background:#f8eee3;border-color:#ebd7c5}
+.result-controls{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid #eef1ee;margin-top:11px;padding:11px 1px 0}
+.result-file{display:flex;align-items:center;gap:7px;min-width:0;color:#929d96;font-size:8px}
+.result-file.loaded{color:#567960}
+.result-file-icon{width:20px;height:20px;border:1px solid #e4ebe5;background:#f7faf7;border-radius:5px;display:grid;place-items:center;color:#789681;font-size:12px;flex:none}
+.result-file span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.result-actions{display:flex;align-items:center;gap:10px;flex:none}
+.import-button{border:1px solid #dae7dc;background:#f4faf5;color:#42734e;border-radius:5px;padding:7px 10px;font-size:9px;font-weight:600;white-space:nowrap}
+.import-button:hover{border-color:#a8c9ad;background:#edf7ef}
+.text-button:disabled{opacity:.45;cursor:default}
+.capture-status{font-size:8px;color:#8e9a92;padding:8px 0 1px}
+.metric-value.compact{font-size:13px}
+.metric-card .metric-note{line-height:1.4}
+@media(max-width:520px){.result-controls{align-items:flex-start;flex-direction:column}.result-actions{width:100%;justify-content:space-between}.empty-view{inset-inline:8px}.empty-view p{max-width:220px}}

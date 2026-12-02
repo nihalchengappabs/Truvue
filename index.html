@@ -9,6 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="real-data.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -16,40 +17,58 @@
       <a class="brand" href="#" aria-label="TruVue home"><span class="brand-mark"><i></i><i></i><i></i></span><span>tru<span class="brand-accent">vue</span></span></a>
       <div class="side-label">WORKSPACE</div>
       <button class="nav-item active"><span class="nav-icon">▦</span> Overview</button>
-      <button class="nav-item" id="projectsNav"><span class="nav-icon">◫</span> My scenes <span class="nav-count">01</span></button>
+      <button class="nav-item" id="projectsNav"><span class="nav-icon">◫</span> My scenes <span class="nav-count" id="sceneNavCount">00</span></button>
       <div class="side-label tools-label">TOOLS</div>
       <button class="nav-item" id="measureNav"><span class="nav-icon">⌁</span> Measurements</button>
       <button class="nav-item" id="reportsNav"><span class="nav-icon">▤</span> Reports</button>
-      <div class="sidebar-bottom"><div class="help-card"><div class="help-spark">✳</div><b>Just exploring?</b><p>This preview uses simulated geometry. Real reconstruction is coming next.</p></div><div class="profile"><div class="avatar">N</div><div><b>Project workspace</b><small>Mini project · 2026</small></div><span class="profile-dots">···</span></div></div>
+      <div class="sidebar-bottom">
+        <div class="help-card"><div class="help-spark">✳</div><b>Built for careful review</b><p>Imported geometry and reliability values are shown as provided by the reconstruction pipeline.</p></div>
+        <div class="profile"><div class="avatar">N</div><div><b>Project workspace</b><small>Mini project · 2026</small></div><span class="profile-dots">···</span></div>
+      </div>
     </aside>
 
     <main class="main">
-      <header class="topbar"><div class="crumb">Workspace <span>/</span> <b>Overview</b></div><div class="top-actions"><span class="status-pill"><i></i> Prototype mode</span><button class="icon-button" aria-label="Notifications">♧</button><div class="avatar small-avatar">N</div></div></header>
-      <section class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR SCENE, WITH CONTEXT</div><h1>See what’s real<span class="period">.</span></h1><p class="subheading">Turn scene captures into a 3D view that shows where confidence is high—and where it isn’t.</p></div><button class="quiet-button" id="newScene"><span>＋</span> New scene</button></section>
+      <header class="topbar"><div class="crumb">Workspace <span>/</span> <b>Overview</b></div><div class="top-actions"><span class="status-pill"><i></i> Local prototype</span><button class="icon-button" aria-label="Notifications">♧</button><div class="avatar small-avatar">N</div></div></header>
+      <section class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR SCENE, WITH CONTEXT</div><h1>See what’s real<span class="period">.</span></h1><p class="subheading">Stage scene captures, then review a reconstruction and its reliability data in 3D.</p></div><button class="quiet-button" id="newScene"><span>＋</span> Add captures</button></section>
 
       <section class="metrics" aria-label="Workspace summary">
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">◉</span><span class="metric-caption">SCENES</span></div><div class="metric-value" id="sceneCount">01</div><div class="metric-note">in your workspace</div></article>
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon gold">⌖</span><span class="metric-caption">POINTS MAPPED</span></div><div class="metric-value" id="pointCount">2,480</div><div class="metric-note">preview points</div></article>
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">◌</span><span class="metric-caption">CONFIDENCE</span></div><div class="metric-value" id="confidenceValue">—<small>%</small></div><div class="metric-note">estimated · demo only</div></article>
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon lavender">◷</span><span class="metric-caption">LAST UPDATED</span></div><div class="metric-value compact" id="lastUpdated">Just now</div><div class="metric-note">local preview</div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">◉</span><span class="metric-caption">CAPTURE FILES</span></div><div class="metric-value" id="sceneCount">00</div><div class="metric-note">staged in this browser</div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon gold">⌖</span><span class="metric-caption">POINTS IN VIEW</span></div><div class="metric-value" id="pointCount">—</div><div class="metric-note">from imported output</div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">◌</span><span class="metric-caption">RELIABILITY DATA</span></div><div class="metric-value compact" id="reliabilityValue">Not loaded</div><div class="metric-note" id="reliabilityNote">no probability implied</div></article>
+        <article class="metric-card"><div class="metric-top"><span class="metric-icon lavender">◷</span><span class="metric-caption">LAST UPDATED</span></div><div class="metric-value compact" id="lastUpdated">—</div><div class="metric-note">this browser session</div></article>
       </section>
 
       <section class="content-grid">
-        <article class="panel viewer-panel"><div class="panel-heading"><div><div class="section-kicker">3D SCENE VIEWER</div><h2 id="sceneTitle">Sample scene <span class="demo-tag">DEMO</span></h2></div><div class="viewer-tools"><button class="view-tool selected" id="confidenceMode">◉ <span>Confidence</span></button><button class="view-tool" id="pointsMode">⠿ <span>Points</span></button><button class="icon-button expand-button" id="resetView" title="Reset view">⟳</button></div></div>
-          <div class="viewer-stage" id="viewerStage"><canvas id="sceneCanvas" aria-label="Interactive 3D point cloud preview"></canvas><div class="stage-corner top-left"><i></i> PREVIEW RENDER</div><div class="stage-corner top-right">DRAG TO ROTATE&nbsp; · &nbsp;SCROLL TO ZOOM</div><div class="axis-label axis-x">X</div><div class="axis-label axis-y">Y</div><div class="axis-label axis-z">Z</div><div class="stage-note"><span class="note-icon">✳</span><span>Confidence colours are <b>simulated</b> until real reconstruction is connected.</span></div></div>
-          <div class="viewer-footer"><div class="legend-title">POINT RELIABILITY <span class="info">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower confidence</span><span>Higher confidence</span></div></div><div class="point-total"><b id="mappedPoints">2,480</b> points</div></div>
+        <article class="panel viewer-panel">
+          <div class="panel-heading">
+            <div><div class="section-kicker">3D SCENE VIEWER</div><h2 id="sceneTitle">No reconstruction loaded <span class="demo-tag">EMPTY</span></h2></div>
+            <div class="viewer-tools"><button class="view-tool selected" id="reliabilityMode">◉ <span>Reliability</span></button><button class="view-tool" id="neutralMode">⠿ <span>Neutral</span></button><button class="icon-button expand-button" id="resetView" title="Reset view">⟳</button></div>
+          </div>
+          <div class="viewer-stage" id="viewerStage">
+            <canvas id="sceneCanvas" aria-label="Interactive 3D point cloud viewer"></canvas>
+            <div class="empty-view" id="emptyView"><span class="empty-crosshair">⌖</span><b>No reconstruction loaded</b><p>Import a Truvue JSON result or a PLY point cloud to inspect real 3D geometry.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
+            <div class="stage-corner top-left"><i></i> RECONSTRUCTION VIEW</div><div class="stage-corner top-right">DRAG TO ROTATE&nbsp; · &nbsp;SCROLL TO ZOOM</div>
+            <div class="axis-label axis-x">X</div><div class="axis-label axis-y">Y</div><div class="axis-label axis-z">Z</div>
+            <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span>Photo captures are staged locally. This page does not reconstruct them yet.</span></div>
+          </div>
+          <div class="viewer-footer"><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
+          <div class="result-controls"><div class="result-file" id="resultFile"><span class="result-file-icon">◇</span><span id="resultFileText">No output file loaded</span></div><div class="result-actions"><button class="text-button" id="clearResult" disabled>Clear result</button><button class="import-button" id="importResult">↑ Import 3D result</button><input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden /></div></div>
         </article>
 
-        <aside class="right-column"><article class="panel upload-panel"><div class="section-kicker">START WITH YOUR MEDIA</div><h2>Bring a scene to life.</h2><p class="panel-copy">Add photos or a video captured around one scene. We’ll create a visual preview from your upload.</p><label class="dropzone" id="dropzone" for="mediaInput"><input id="mediaInput" type="file" accept="image/*,video/*" multiple hidden /><span class="upload-icon">↑</span><b>Drop files here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, MP4 · up to 150 MB</small></label><div class="upload-foot"><span class="lock-icon">◇</span> Files stay in this browser preview</div></article>
-          <article class="panel capture-panel"><div class="capture-title"><span class="capture-icon">⌕</span><div><div class="section-kicker">CAPTURE TIP</div><b>More angles, better coverage</b></div></div><p>Walk around the scene and overlap each photo. Clear, steady images help reveal more detail.</p><div class="capture-steps"><span>01 <i></i> Move around</span><span>02 <i></i> Overlap views</span><span>03 <i></i> Keep it steady</span></div></article>
+        <aside class="right-column">
+          <article class="panel upload-panel"><div class="section-kicker">SCENE CAPTURES</div><h2>Add photos and video.</h2><p class="panel-copy">Choose overlapping views of one scene. They’re kept in this browser as a capture set; the reconstruction engine will connect here next.</p>
+            <label class="dropzone" id="dropzone" for="mediaInput"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden /><span class="upload-icon">↑</span><b>Drop captures here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, MP4, WEBM · up to 150 MB each</small></label>
+            <div class="upload-foot"><span class="lock-icon">◇</span> Files stay in this browser session</div>
+          </article>
+          <article class="panel capture-panel"><div class="capture-title"><span class="capture-icon">⌕</span><div><div class="section-kicker">CAPTURE TIP</div><b>Build overlapping coverage</b></div></div><p>Move around the scene in small steps. Keep each surface visible in several sharp photos and avoid changing the scene while you capture.</p><div class="capture-steps"><span>01 <i></i> Walk around</span><span>02 <i></i> Overlap views</span><span>03 <i></i> Keep steady</span></div></article>
         </aside>
       </section>
 
-      <section class="panel files-panel"><div class="files-heading"><div><div class="section-kicker">SCENE INPUT</div><h2>Your uploaded media <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles">Clear all</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your photos and videos will appear here.</span></div></section>
-      <footer class="page-footer"><span>TRUVUE <i>·</i> SEE WHAT’S REAL</span><span>Prototype preview · Reconstruction & confidence are simulated</span></footer>
+      <section class="panel files-panel"><div class="files-heading"><div><div class="section-kicker">INPUT FILES</div><h2>Scene capture set <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles" disabled>Clear captures</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your selected photos and videos will appear here.</span></div><div class="capture-status" id="captureStatus">No captures selected.</div></section>
+      <footer class="page-footer"><span>TRUVUE <i>·</i> SEE WHAT’S REAL</span><span>Local preview · Photos are not reconstructed until an engine is connected</span></footer>
     </main>
     <div class="toast" id="toast" role="status"></div>
-    <div class="processing-overlay" id="processingOverlay"><div class="processing-card"><div class="processing-spinner"></div><b>Preparing scene preview</b><span>Creating a simulated depth view from your media…</span><div class="progress-track"><i></i></div></div></div>
+    <div class="processing-overlay" id="processingOverlay"><div class="processing-card"><div class="processing-spinner"></div><b id="processingTitle">Reading reconstruction data</b><span id="processingDetail">Preparing the point cloud for display…</span><div class="progress-track"><i></i></div></div></div>
   </div>
   <script type="module" src="app.js"></script>
 </body>
