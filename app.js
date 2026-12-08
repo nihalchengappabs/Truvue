@@ -88,7 +88,7 @@ function drawCloud() {
   geometry.computeBoundingSphere();
   const radius = Math.max(geometry.boundingSphere?.radius || 1, 0.1);
   const material = new THREE.PointsMaterial({
-    size: clamp(radius * 0.003, 0.008, 0.035),
+    size: clamp(radius * 0.012, 0.018, 0.045),
     vertexColors: true,
     transparent: true,
     opacity: 0.96,
@@ -97,7 +97,7 @@ function drawCloud() {
   pointObject = new THREE.Points(geometry, material);
   cloud.add(pointObject);
   cloud.rotation.set(-0.12, -0.32, 0);
-  camera.position.set(0, 0.1, Math.max(4.5, radius * 2.6));
+  camera.position.set(0, 0.1, Math.max(3.2, radius * 1.75));
   camera.near = Math.max(0.01, radius / 500);
   camera.far = Math.max(100, radius * 20);
   camera.lookAt(0, 0, 0);
