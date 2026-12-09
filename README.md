@@ -18,6 +18,8 @@ The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is
 - PLY point clouds can include a scalar `confidence`, `reliability`, `score`, `error`, `err`, `uncertainty`, or `upper` property. Files without a reliability property are displayed in a neutral color.
 - Imported coordinates are centered and uniformly scaled for viewing. The source file is not modified.
 
+Imported results include a summary of displayed points across lower, middle, and higher relative-reliability bands.
+
 The color map ranks the supplied confidence scores or error values. Error values are scaled relative to the imported file's 95th percentile. The display is not a calibrated probability or a guarantee of real-world accuracy.
 
 ## Next integration

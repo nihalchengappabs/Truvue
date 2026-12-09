@@ -105,6 +105,25 @@ function drawCloud() {
   resize();
 }
 
+function updateReliabilitySummary(scores, count) {
+  const labels = ['lowerReliability', 'midReliability', 'higherReliability'];
+  const fills = ['lowerFill', 'midFill', 'higherFill'];
+  const values = [0, 0, 0];
+  if (scores) {
+    for (const score of scores) values[score < 1 / 3 ? 0 : score < 2 / 3 ? 1 : 2]++;
+  }
+  labels.forEach((id, index) => {
+    const value = document.querySelector('#' + id);
+    const fill = document.querySelector('#' + fills[index]);
+    value.textContent = scores
+      ? values[index].toLocaleString() + ' · ' + (count ? Math.round(values[index] / count * 100) : 0) + '%'
+      : '—';
+    fill.style.width = scores && count ? (values[index] / count * 100) + '%' : '0%';
+  });
+  document.querySelector('#qualityNote').textContent = scores
+    ? 'Relative bands across ' + count.toLocaleString() + ' displayed points. These are ranks from this file, not calibrated probabilities.'
+    : 'Import a result with per-point confidence or error values to see its distribution.';
+}
 function updateResultUI(name, count, unit, scoreKind, errorMessage = '') {
   document.querySelector('#emptyView').classList.toggle('hidden', Boolean(currentCloud));
   document.querySelector('#pointCount').textContent = count.toLocaleString();
@@ -163,6 +182,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name) 
   cloud.rotation.set(-0.12, -0.32, 0);
   drawCloud();
   updateResultUI(name, positions.length / 3, unit, scoreKind);
+  updateReliabilitySummary(currentCloud.scores, positions.length / 3);
 }
 
 function percentile(values, q = 0.95) {
@@ -368,6 +388,7 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   document.querySelector('#pointCount').textContent = '—';
   document.querySelector('#mappedPoints').textContent = '0';
   document.querySelector('#reliabilityValue').textContent = 'Not loaded';
+  updateReliabilitySummary(null, 0);
   document.querySelector('#reliabilityNote').textContent = 'no probability implied';
   document.querySelector('#sceneTitle').firstChild.textContent = 'No reconstruction loaded ';
   titleTag.textContent = 'EMPTY';

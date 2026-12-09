@@ -20,3 +20,17 @@
 .metric-value.compact{font-size:13px}
 .metric-card .metric-note{line-height:1.4}
 @media(max-width:520px){.result-controls{align-items:flex-start;flex-direction:column}.result-actions{width:100%;justify-content:space-between}.empty-view{inset-inline:8px}.empty-view p{max-width:220px}}
+
+.quality-summary{border-top:1px solid #eef1ee;margin-top:12px;padding:12px 1px 2px}
+.quality-heading{display:flex;justify-content:space-between;align-items:center}
+.quality-heading h3{font:700 12px Manrope,sans-serif;margin:5px 0 0;color:#25332a}
+.relative-badge{font-size:7px;letter-spacing:.7px;color:#8c806b;background:#f8f5ee;border:1px solid #eee8dc;border-radius:4px;padding:4px 6px}
+.quality-bands{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:11px}
+.quality-band{border:1px solid #edf0ed;border-radius:5px;padding:8px}
+.quality-band>div:first-child{display:flex;justify-content:space-between;align-items:center;gap:4px}
+.quality-band span{font-size:8px;color:#77847b}.quality-band b{font-size:8px;color:#536258;font-weight:600;white-space:nowrap}
+.band-track{height:4px;background:#f0f2f0;border-radius:4px;margin-top:8px;overflow:hidden}
+.band-track i{height:100%;width:0;display:block;border-radius:4px;transition:width .25s}
+.lower-band .band-track i{background:#dc9274}.mid-band .band-track i{background:#e4c276}.higher-band .band-track i{background:#82bd8d}
+.quality-summary p{font-size:8px;color:#929d96;line-height:1.5;margin:8px 0 0}
+@media(max-width:520px){.quality-bands{gap:5px}.quality-band{padding:7px 6px}.quality-band span,.quality-band b{font-size:7px}}
