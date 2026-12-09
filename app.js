@@ -250,15 +250,119 @@ function fromTruvueJson(data, name) {
   normalizePointData(positions, normalized.scores, normalized.kind, unit, name);
 }
 
-function findPlyScore(geometry) {
+function readPlyScalar(buffer, candidates) {
+  const bytes = new Uint8Array(buffer);
+  const marker = new TextEncoder().encode('end_header');
+  let markerStart = -1;
+  outer: for (let i = 0; i <= Math.min(bytes.length - marker.length, 65536); i++) {
+    for (let j = 0; j < marker.length; j++) if (bytes[i + j] !== marker[j]) continue outer;
+    markerStart = i;
+    break;
+  }
+  if (markerStart < 0) return null;
+  let bodyStart = markerStart + marker.length;
+  if (bytes[bodyStart] === 13) bodyStart++;
+  if (bytes[bodyStart] === 10) bodyStart++;
+
+  const header = new TextDecoder().decode(bytes.subarray(0, bodyStart));
+  const formatLine = header.split(/\r?\n/).find(line => line.startsWith('format ')) || '';
+  const format = formatLine.split(/\s+/)[1];
+  const vertexLine = header.split(/\r?\n/).find(line => line.startsWith('element vertex '));
+  if (!vertexLine) return null;
+  const vertexCount = Number(vertexLine.split(/\s+/)[2]);
+  const properties = [];
+  let inVertex = false;
+  for (const line of header.split(/\r?\n/)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts[0] === 'element') inVertex = parts[1] === 'vertex';
+    if (!inVertex || parts[0] !== 'property') continue;
+    if (parts[1] === 'list') properties.push({ list: true, countType: parts[2], type: parts[3], name: parts[4] });
+    else properties.push({ list: false, type: parts[1], name: parts[2] });
+  }
+  const scoreProperty = properties.find(property => !property.list && candidates.includes(property.name.toLowerCase()));
+  if (!scoreProperty || !Number.isSafeInteger(vertexCount)) return null;
+
+  if (format === 'ascii') {
+    const body = new TextDecoder().decode(bytes.subarray(bodyStart));
+    const rows = body.split(/\r?\n/).filter(line => line.trim()).slice(0, vertexCount);
+    const values = [];
+    for (const row of rows) {
+      const tokens = row.trim().split(/\s+/);
+      let cursor = 0;
+      let score;
+      for (const property of properties) {
+        if (property.list) {
+          const count = Number(tokens[cursor++]);
+          if (!Number.isFinite(count) || count < 0) return null;
+          cursor += count;
+        } else {
+          const value = Number(tokens[cursor++]);
+          if (property === scoreProperty) score = value;
+        }
+      }
+      if (!Number.isFinite(score)) return null;
+      values.push(score);
+    }
+    return values.length === vertexCount ? values : null;
+  }
+
+  const typeInfo = {
+    char: ['getInt8', 1], int8: ['getInt8', 1], uchar: ['getUint8', 1], uint8: ['getUint8', 1],
+    short: ['getInt16', 2], int16: ['getInt16', 2], ushort: ['getUint16', 2], uint16: ['getUint16', 2],
+    int: ['getInt32', 4], int32: ['getInt32', 4], uint: ['getUint32', 4], uint32: ['getUint32', 4],
+    float: ['getFloat32', 4], float32: ['getFloat32', 4], double: ['getFloat64', 8], float64: ['getFloat64', 8],
+  };
+  if (!['binary_little_endian', 'binary_big_endian'].includes(format)) return null;
+  const littleEndian = format === 'binary_little_endian';
+  const view = new DataView(buffer);
+  let offset = bodyStart;
+  const values = [];
+  const read = type => {
+    const info = typeInfo[type];
+    if (!info || offset + info[1] > buffer.byteLength) throw new Error('Unsupported or incomplete PLY property type.');
+    const value = view[info[0]](offset, info[1] > 1 ? littleEndian : undefined);
+    offset += info[1];
+    return value;
+  };
+  try {
+    for (let row = 0; row < vertexCount; row++) {
+      let score;
+      for (const property of properties) {
+        if (property.list) {
+          const count = read(property.countType);
+          if (!Number.isSafeInteger(count) || count < 0) return null;
+          for (let i = 0; i < count; i++) read(property.type);
+        } else {
+          const value = read(property.type);
+          if (property === scoreProperty) score = value;
+        }
+      }
+      if (!Number.isFinite(score)) return null;
+      values.push(score);
+    }
+  } catch (error) {
+    console.warn('Could not read PLY reliability values:', error);
+    return null;
+  }
+  return values;
+}
+
+function findPlyScore(geometry, buffer) {
   const attributes = geometry.attributes;
   const direct = ['confidence', 'reliability', 'score'].find(key => attributes[key]);
   if (direct) return { values: Array.from(attributes[direct].array), kind: 'confidence score' };
   const error = ['upper', 'error', 'err', 'uncertainty'].find(key => attributes[key]);
   if (error) return { values: Array.from(attributes[error].array), kind: error === 'upper' ? 'error bound' : 'error' };
-  return { values: null, kind: '' };
-}
 
+  const candidates = ['confidence', 'reliability', 'score', 'upper', 'error', 'err', 'uncertainty'];
+  const values = readPlyScalar(buffer, candidates);
+  const field = candidates.find(name => readPlyScalar(buffer, [name]));
+  if (!values || !field) return { values: null, kind: '' };
+  const kind = ['confidence', 'reliability', 'score'].includes(field)
+    ? 'confidence score'
+    : field === 'upper' ? 'error bound' : 'error';
+  return { values, kind };
+}
 async function loadResult(file) {
   if (file.size > MAX_FILE_BYTES) throw new Error('The 3D result is over the 150 MB file limit.');
   const extension = file.name.split('.').pop().toLowerCase();
@@ -270,10 +374,11 @@ async function loadResult(file) {
       const data = JSON.parse(await file.text());
       fromTruvueJson(data, file.name.replace(/\.json$/i, ''));
     } else if (extension === 'ply') {
-      const geometry = new PLYLoader().parse(await file.arrayBuffer());
+      const buffer = await file.arrayBuffer();
+      const geometry = new PLYLoader().parse(buffer);
       const position = geometry.getAttribute('position');
       if (!position) throw new Error('The PLY file has no vertex coordinates.');
-      const scalar = findPlyScore(geometry);
+      const scalar = findPlyScore(geometry, buffer);
       const normalized = normalizeScores(scalar.values, scalar.kind);
       normalizePointData(position.array, normalized.scores, normalized.kind, 'file units', file.name.replace(/\.ply$/i, ''));
       geometry.dispose();
