@@ -1,0 +1,301 @@
+"""Temporary GPU reconstruction API for the TruVue browser prototype.
+
+Run this process in Colab with the CUDA-enabled pycolmap-cuda12 wheel. The site
+uploads image files to /jobs; COLMAP performs sparse SfM followed by dense MVS.
+The returned PLY includes a relative local-density support score. That score is
+a visualization aid, not a calibrated estimate of geometric accuracy.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+from plyfile import PlyData, PlyElement
+from scipy.spatial import cKDTree
+
+
+WORK_ROOT = Path(os.environ.get("TRUVUE_WORK_ROOT", "/content/truvue-jobs"))
+MAX_IMAGES = int(os.environ.get("TRUVUE_MAX_IMAGES", "60"))
+MAX_TOTAL_BYTES = int(os.environ.get("TRUVUE_MAX_UPLOAD_BYTES", str(2 * 1024**3)))
+MAX_FUSED_POINTS = int(os.environ.get("TRUVUE_MAX_FUSED_POINTS", "2000000"))
+MAX_CHUNK_BYTES = 8 * 1024**2
+API_KEY = os.environ.get("TRUVUE_API_KEY", "")
+ALLOWED = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
+
+app = FastAPI(title="TruVue Reconstruction Engine", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
+
+JOBS: dict[str, dict[str, Any]] = {}
+LOCK = threading.Lock()
+PROCESS_LOCK = threading.Lock()
+
+
+def require_api_key(authorization: str | None = Header(default=None)) -> None:
+    if not API_KEY:
+        raise HTTPException(503, "The reconstruction engine has no session key configured.")
+    if authorization != "Bearer " + API_KEY:
+        raise HTTPException(401, "Invalid reconstruction engine session key.")
+
+
+class ImageSpec(BaseModel):
+    name: str
+    size: int
+
+
+class JobSpec(BaseModel):
+    images: list[ImageSpec]
+
+
+def update(job_id: str, **changes: Any) -> None:
+    with LOCK:
+        JOBS[job_id].update(changes, updatedAt=time.time())
+
+
+def run_stage(job_id: str, stage: str, detail: str, progress: float, operation: Any) -> Any:
+    update(job_id, state="running", stage=stage, detail=detail, progress=progress)
+    return operation()
+
+
+def add_relative_support(input_ply: Path, output_ply: Path, job_id: str) -> tuple[int, int]:
+    update(job_id, stage="scoring", detail="Adding a relative local-support score to the dense cloud…", progress=0.9)
+    ply = PlyData.read(str(input_ply))
+    vertices = ply["vertex"].data
+    names = vertices.dtype.names or ()
+    if not all(axis in names for axis in ("x", "y", "z")):
+        raise RuntimeError("The fused PLY does not contain XYZ coordinates.")
+    count = len(vertices)
+    if count < 1000:
+        raise RuntimeError(f"Dense reconstruction produced only {count} points; refusing to call this a dense result.")
+    if count > MAX_FUSED_POINTS:
+        raise RuntimeError(f"Dense reconstruction produced {count:,} points, above the configured limit of {MAX_FUSED_POINTS:,}.")
+
+    xyz = np.column_stack([vertices[axis] for axis in ("x", "y", "z")]).astype(np.float32)
+    tree = cKDTree(xyz)
+    distances, _ = tree.query(xyz, k=min(9, count), workers=-1)
+    mean_spacing = np.mean(distances[:, 1:], axis=1)
+    finite = np.isfinite(mean_spacing) & (mean_spacing > 0)
+    if not np.any(finite):
+        raise RuntimeError("Could not estimate local point support for the dense cloud.")
+    # Dense neighborhoods receive a higher relative support score. Rank mapping
+    # limits the effect of outliers and is deliberately labeled non-calibrated.
+    spacing = np.log(np.maximum(mean_spacing, np.finfo(np.float32).tiny))
+    low, high = np.percentile(spacing[finite], [2, 98])
+    confidence = np.zeros(count, dtype=np.float32)
+    confidence[finite] = 1.0 - np.clip((spacing[finite] - low) / max(high - low, 1e-8), 0, 1)
+
+    if "confidence" in names:
+        vertices = vertices.copy()
+        vertices["confidence"] = confidence
+    else:
+        vertices = np.empty(count, dtype=np.dtype(list(vertices.dtype.descr) + [("confidence", "<f4")]))
+        for field in names:
+            vertices[field] = ply["vertex"].data[field]
+        vertices["confidence"] = confidence
+    elements = [PlyElement.describe(vertices, "vertex")]
+    for element in ply.elements:
+        if element.name != "vertex":
+            elements.append(element)
+    PlyData(elements, text=ply.text, byte_order=ply.byte_order, comments=ply.comments, obj_info=ply.obj_info).write(str(output_ply))
+    return count, int(np.count_nonzero(finite))
+
+
+def process_job(job_id: str) -> None:
+    with PROCESS_LOCK:
+        _process_job(job_id)
+
+
+def _process_job(job_id: str) -> None:
+    job = JOBS[job_id]
+    root = Path(job["workDir"])
+    images = root / "images"
+    database = root / "database.db"
+    sparse = root / "sparse"
+    dense = root / "dense"
+    try:
+        import pycolmap
+
+        if not any(images.iterdir()):
+            raise RuntimeError("No image files were received.")
+
+        run_stage(job_id, "sparse", "Detecting image features and estimating camera calibration…", 0.05, lambda: pycolmap.extract_features(database, images))
+        run_stage(job_id, "sparse", "Matching overlapping photo views…", 0.12, lambda: pycolmap.match_exhaustive(database))
+        sparse.mkdir(parents=True, exist_ok=True)
+        models = run_stage(job_id, "sparse", "Estimating camera poses and sparse geometry…", 0.22, lambda: pycolmap.incremental_mapping(database, images, sparse))
+        if not models:
+            raise RuntimeError("COLMAP could not register enough images to create a scene. Try sharper photos with more overlap.")
+        model = max(models.values(), key=lambda reconstruction: len(reconstruction.images))
+        registered = len(model.images)
+        if registered < 3:
+            raise RuntimeError(f"Only {registered} images registered. Add more overlapping views with visible texture.")
+        model_dir = sparse / "best"
+        model_dir.mkdir(parents=True, exist_ok=True)
+        model.write(str(model_dir))
+        update(job_id, registeredImages=registered, totalImages=len(job["files"]))
+
+        dense.mkdir(parents=True, exist_ok=True)
+        run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.38, lambda: pycolmap.undistort_images(dense, model_dir, images))
+        run_stage(job_id, "dense", "Building per-view depth maps with CUDA PatchMatch stereo…", 0.48, lambda: pycolmap.patch_match_stereo(dense))
+        fused = dense / "fused.ply"
+        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: pycolmap.stereo_fusion(fused, dense, output_type="ply"))
+        output = root / "truvue_dense_confidence.ply"
+        count, _ = add_relative_support(fused, output, job_id)
+        update(job_id, state="completed", stage="completed", detail="Dense reconstruction is ready.", progress=1.0, pointCount=count, resultPath=str(output), scoreType="relative local support")
+    except Exception as error:
+        update(job_id, state="failed", stage="failed", detail=str(error), progress=1.0)
+
+
+@app.get("/health")
+def health() -> dict[str, Any]:
+    try:
+        import pycolmap
+        version = getattr(pycolmap, "__version__", "installed")
+    except Exception:
+        return {"ok": False, "cudaAvailable": False, "detail": "Install the CUDA-enabled pycolmap-cuda12 wheel in Colab."}
+    try:
+        cuda = Path("/dev/nvidia0").exists() or subprocess.run(["nvidia-smi"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        cuda = False
+    return {"ok": True, "cudaAvailable": bool(cuda), "engine": "COLMAP dense MVS", "pycolmap": version, "cudaRequired": True}
+
+
+@app.post("/jobs", status_code=201)
+def create_job(spec: JobSpec, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    if len(spec.images) < 3:
+        raise HTTPException(400, "Select at least three overlapping photos.")
+    if len(spec.images) > MAX_IMAGES:
+        raise HTTPException(413, f"Select no more than {MAX_IMAGES} images per scene.")
+    if any(job.get("state") in {"uploading", "queued", "running"} for job in JOBS.values()):
+        raise HTTPException(409, "The GPU is already processing another scene. Wait for it to finish, then retry.")
+    try:
+        import pycolmap  # noqa: F401
+    except Exception as error:
+        raise HTTPException(503, "The reconstruction engine is not ready: install pycolmap-cuda12.") from error
+    job_id = uuid.uuid4().hex
+    root = WORK_ROOT / job_id
+    image_dir = root / "images"
+    image_dir.mkdir(parents=True, exist_ok=False)
+    total = 0
+    records = []
+    for index, image in enumerate(spec.images):
+        suffix = Path(image.name).suffix.lower()
+        if suffix not in ALLOWED:
+            shutil.rmtree(root, ignore_errors=True)
+            raise HTTPException(415, f"Unsupported image type: {suffix or 'unknown'}.")
+        if image.size <= 0:
+            shutil.rmtree(root, ignore_errors=True)
+            raise HTTPException(400, f"{image.name} is empty.")
+        total += image.size
+        if total > MAX_TOTAL_BYTES:
+            shutil.rmtree(root, ignore_errors=True)
+            raise HTTPException(413, "This image set exceeds the 2 GB upload limit.")
+        records.append({"name": image.name, "size": image.size, "uploaded": 0, "path": str(image_dir / f"capture_{index:04d}{suffix}")})
+    job = {"id": job_id, "state": "uploading", "stage": "uploading", "detail": f"Preparing to receive {len(records)} photos…", "progress": 0.01, "createdAt": time.time(), "updatedAt": time.time(), "workDir": str(root), "files": records, "totalImages": len(records), "registeredImages": 0, "uploadedImages": 0, "totalUploadBytes": total, "uploadedBytes": 0}
+    with LOCK:
+        JOBS[job_id] = job
+    return {key: value for key, value in job.items() if key not in {"workDir", "files"}}
+
+
+@app.put("/jobs/{job_id}/images/{index}")
+async def upload_image(job_id: str, index: int, request: Request, offset: int = 0, upload_offset: int | None = Header(default=None, alias="Upload-Offset"), _: None = Depends(require_api_key)) -> dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job or job.get("state") != "uploading":
+        raise HTTPException(404, "Image upload session not found or no longer open.")
+    if index < 0 or index >= len(job["files"]):
+        raise HTTPException(404, "Photo index not found.")
+    record = job["files"][index]
+    expected_offset = record["uploaded"]
+    if upload_offset is not None:
+        offset = upload_offset
+    if offset != expected_offset:
+        raise HTTPException(409, f"Upload offset mismatch; resume this photo at byte {expected_offset}.")
+    body = await request.body()
+    if not body or len(body) > MAX_CHUNK_BYTES:
+        raise HTTPException(413, "Each upload chunk must be between 1 byte and 8 MB.")
+    if expected_offset + len(body) > record["size"]:
+        raise HTTPException(413, "This chunk exceeds the declared photo size.")
+    mode = "ab" if expected_offset else "wb"
+    with open(record["path"], mode) as destination:
+        destination.write(body)
+    record["uploaded"] += len(body)
+    with LOCK:
+        job["uploadedBytes"] += len(body)
+        job["uploadedImages"] = sum(item["uploaded"] == item["size"] for item in job["files"])
+        job["updatedAt"] = time.time()
+        job["detail"] = f"Receiving photos: {job['uploadedImages']} of {job['totalImages']} complete."
+        job["progress"] = 0.01 + 0.09 * job["uploadedBytes"] / max(job["totalUploadBytes"], 1)
+    return {"uploadedBytes": record["uploaded"], "expectedBytes": record["size"], "uploadedImages": job["uploadedImages"], "totalImages": job["totalImages"]}
+
+
+@app.post("/jobs/{job_id}/start", status_code=202)
+def start_job(job_id: str, background: BackgroundTasks, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job or job.get("state") != "uploading":
+        raise HTTPException(404, "Image upload session not found or already started.")
+    incomplete = [record["name"] for record in job["files"] if record["uploaded"] != record["size"]]
+    if incomplete:
+        raise HTTPException(409, f"Finish uploading all photos first ({len(incomplete)} remaining).")
+    update(job_id, state="queued", stage="queued", detail="All photos received; waiting for the GPU…", progress=0.1)
+    background.add_task(process_job, job_id)
+    return {key: value for key, value in job.items() if key not in {"workDir", "files"}}
+
+
+@app.delete("/jobs/{job_id}")
+def cancel_upload(job_id: str, _: None = Depends(require_api_key)) -> dict[str, bool]:
+    job = JOBS.get(job_id)
+    if not job:
+        return {"canceled": True}
+    if job.get("state") != "uploading":
+        raise HTTPException(409, "Only an unfinished photo upload can be canceled.")
+    update(job_id, state="canceled", stage="canceled", detail="Photo upload canceled.", progress=1.0)
+    shutil.rmtree(job["workDir"], ignore_errors=True)
+    return {"canceled": True}
+
+
+@app.get("/jobs/{job_id}")
+def get_job(job_id: str, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Reconstruction job not found.")
+    return {key: value for key, value in job.items() if key not in {"workDir", "files", "resultPath", "totalUploadBytes", "uploadedBytes"}}
+
+
+@app.get("/jobs/{job_id}/result")
+def get_result(job_id: str, _: None = Depends(require_api_key)) -> FileResponse:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Reconstruction job not found.")
+    if job.get("state") != "completed":
+        raise HTTPException(409, "The dense reconstruction is not ready yet.")
+    return FileResponse(job["resultPath"], media_type="application/octet-stream", filename="truvue_dense_confidence.ply")
+
+
+@app.get("/jobs/{job_id}/preview")
+def preview_job(job_id: str, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Reconstruction job not found.")
+    return {"registeredImages": job.get("registeredImages", 0), "totalImages": job.get("totalImages", len(job.get("files", []))), "pointCount": job.get("pointCount", 0), "scoreType": "relative local support", "disclaimer": "Local density is a relative support proxy, not calibrated geometric accuracy."}
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    WORK_ROOT.mkdir(parents=True, exist_ok=True)
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))

@@ -16,6 +16,7 @@ let pointObject = null;
 let currentCloud = null;
 let drag = null;
 let toastTimer;
+let reconstructionRunning = false;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
@@ -304,7 +305,7 @@ function readPlyScalar(buffer, candidates) {
       if (!Number.isFinite(score)) return null;
       values.push(score);
     }
-    return values.length === vertexCount ? values : null;
+    return values.length === vertexCount ? { values, field: scoreProperty.name.toLowerCase() } : null;
   }
 
   const typeInfo = {
@@ -345,7 +346,7 @@ function readPlyScalar(buffer, candidates) {
     console.warn('Could not read PLY reliability values:', error);
     return null;
   }
-  return values;
+  return { values, field: scoreProperty.name.toLowerCase() };
 }
 
 function findPlyScore(geometry, buffer) {
@@ -356,9 +357,9 @@ function findPlyScore(geometry, buffer) {
   if (error) return { values: Array.from(attributes[error].array), kind: error === 'upper' ? 'error bound' : 'error' };
 
   const candidates = ['confidence', 'reliability', 'score', 'upper', 'error', 'err', 'uncertainty'];
-  const values = readPlyScalar(buffer, candidates);
-  const field = candidates.find(name => readPlyScalar(buffer, [name]));
-  if (!values || !field) return { values: null, kind: '' };
+  const parsed = readPlyScalar(buffer, candidates);
+  if (!parsed) return { values: null, kind: '' };
+  const { values, field } = parsed;
   const kind = ['confidence', 'reliability', 'score'].includes(field)
     ? 'confidence score'
     : field === 'upper' ? 'error bound' : 'error';
@@ -386,9 +387,11 @@ async function loadResult(file) {
     } else throw new Error('Choose a .json Truvue result or .ply point cloud.');
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
     showToast('Point cloud loaded from the selected file.');
+    return true;
   } catch (error) {
     console.error(error);
     showToast(error instanceof SyntaxError ? 'The JSON file could not be parsed.' : error.message || 'Could not load that point cloud.');
+    return false;
   } finally {
     overlay.classList.remove('show');
     resultInput.value = '';
@@ -413,13 +416,14 @@ function updateCaptureList() {
   document.querySelector('#captureStatus').textContent = count
     ? `${count} capture${count === 1 ? '' : 's'} staged locally. Start a reconstruction engine to turn them into 3D.`
     : 'No captures selected.';
+  updateReconstructionButton();
   if (!count) {
     list.className = 'file-list empty-files';
     list.innerHTML = '<span class="empty-icon">▧</span><span>Your selected photos and videos will appear here.</span>';
     return;
   }
   list.className = 'file-list';
-  list.innerHTML = files.map((file, index) => `<div class="file-row"><span class="file-thumb">${file.type.startsWith('image/') ? `<img src="${file.url}" alt="" />` : '▶'}</span><span class="file-meta"><b>${escapeHtml(file.name)}</b><small>${formatSize(file.size)} · ${file.type.startsWith('video/') ? 'Video' : 'Image'}</small></span><span class="file-ready">Staged</span><button class="file-remove" aria-label="Remove ${escapeHtml(file.name)}" data-remove="${index}">×</button></div>`).join('');
+  list.innerHTML = files.map((file, index) => `<div class="file-row"><span class="file-thumb">${file.type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?)$/i.test(file.name) ? `<img src="${file.url}" alt="" />` : '▧'}</span><span class="file-meta"><b>${escapeHtml(file.name)}</b><small>${formatSize(file.size)} · Photo</small></span><span class="file-ready">Staged</span><button class="file-remove" aria-label="Remove ${escapeHtml(file.name)}" data-remove="${index}">×</button></div>`).join('');
   list.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => {
     const [removed] = files.splice(Number(button.dataset.remove), 1);
     URL.revokeObjectURL(removed.url);
@@ -434,10 +438,10 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove('show'), 3600);
 }
 
-const captureExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'mp4', 'webm', 'mov']);
+const captureExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'tif', 'tiff']);
 function isCapture(file) {
   const extension = file.name.split('.').pop().toLowerCase();
-  return file.type.startsWith('image/') || file.type.startsWith('video/') || captureExtensions.has(extension);
+  return file.type.startsWith('image/') || captureExtensions.has(extension);
 }
 
 function addCaptures(fileList) {
@@ -447,8 +451,8 @@ function addCaptures(fileList) {
   if (tooLarge) { showToast(`${tooLarge.name} is over the 150 MB per-file limit.`); return; }
   const existingNames = new Set(files.map(file => `${file.name}:${file.size}`));
   const unique = accepted.filter(file => !existingNames.has(`${file.name}:${file.size}`));
-  if (!unique.length) { showToast(accepted.length ? 'Those capture files are already in this set.' : 'Choose JPG, PNG, WEBP, MP4, WEBM or MOV files.'); return; }
-  unique.forEach(file => files.push({ name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) }));
+  if (!unique.length) { showToast(accepted.length ? 'Those photo files are already in this set.' : 'Choose JPG, PNG, WEBP or TIFF photo files.'); return; }
+  unique.forEach(file => files.push({ file, name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) }));
   updateCaptureList();
   showToast(`${unique.length} capture${unique.length === 1 ? '' : 's'} staged locally. No reconstruction has run.`);
   mediaInput.value = '';
@@ -463,6 +467,137 @@ document.querySelector('#clearFiles').addEventListener('click', () => {
   updateCaptureList();
   showToast('Capture set cleared from this browser session.');
 });
+
+const engineUrlInput = document.querySelector('#engineUrl');
+const engineKeyInput = document.querySelector('#engineKey');
+const engineStatus = document.querySelector('#engineStatus');
+const reconstructButton = document.querySelector('#reconstructButton');
+engineUrlInput.value = sessionStorage.getItem('truvue-engine-url') || '';
+engineKeyInput.value = sessionStorage.getItem('truvue-engine-key') || '';
+engineUrlInput.addEventListener('input', () => {
+  sessionStorage.setItem('truvue-engine-url', engineUrlInput.value.trim());
+  updateReconstructionButton();
+});
+engineKeyInput.addEventListener('input', () => {
+  sessionStorage.setItem('truvue-engine-key', engineKeyInput.value);
+  updateReconstructionButton();
+});
+
+function updateReconstructionButton() {
+  if (!reconstructButton) return;
+  const imageCount = files.filter(item => item.type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?)$/i.test(item.name)).length;
+  reconstructButton.disabled = reconstructionRunning || imageCount < 3 || !engineUrlInput.value.trim() || !engineKeyInput.value.trim();
+  if (!reconstructionRunning) {
+    engineStatus.textContent = !engineUrlInput.value.trim() || !engineKeyInput.value.trim()
+      ? 'Connect the GPU engine, then select at least three overlapping photos.'
+      : imageCount < 3
+        ? `Select at least three photos to reconstruct (${imageCount} selected).`
+        : `${imageCount} photos ready. Dense multi-view reconstruction will run on the connected GPU.`;
+  }
+}
+
+async function startReconstruction() {
+  if (reconstructionRunning) return;
+  const photos = files.filter(item => item.type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?)$/i.test(item.name));
+  if (photos.length < 3) { showToast('Select at least three overlapping photos.'); return; }
+  const endpoint = engineUrlInput.value.trim().replace(/\/+$/, '');
+  const accessKey = engineKeyInput.value;
+  if (!endpoint || !accessKey) { showToast('Enter the active GPU engine URL and session key.'); return; }
+  if (photos.length > 60) { showToast('Select no more than 60 photos per scene.'); return; }
+  if (photos.reduce((sum, item) => sum + item.size, 0) > 2 * 1024 ** 3) { showToast('This photo set is over the 2 GB upload limit.'); return; }
+
+  reconstructionRunning = true;
+  reconstructButton.disabled = true;
+  overlay.classList.add('show');
+  document.querySelector('#processingTitle').textContent = 'Uploading scene photos';
+  document.querySelector('#processingDetail').textContent = `Sending ${photos.length} images directly to the GPU engine…`;
+  engineStatus.textContent = 'Uploading photos to the connected reconstruction engine…';
+  const headers = { Authorization: `Bearer ${accessKey}` };
+  let uploadJobId = null;
+  try {
+    const health = await fetch(endpoint + '/health', { headers });
+    if (!health.ok) throw new Error(`GPU engine health check failed (${health.status}). Check the URL, key, and that the Colab engine is still running.`);
+    const engine = await health.json();
+    if (!engine.ok || !engine.cudaAvailable) throw new Error(engine.detail || 'This GPU engine does not report a CUDA-enabled dense reconstruction build.');
+
+    const created = await fetch(endpoint + '/jobs', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ images: photos.map(item => ({ name: item.name, size: item.size })) }),
+    });
+    if (!created.ok) throw new Error(await responseError(created));
+    const job = await created.json();
+    uploadJobId = job.id;
+    const chunkBytes = 8 * 1024 * 1024;
+    for (let index = 0; index < photos.length; index++) {
+      const photo = photos[index];
+      for (let offset = 0; offset < photo.size; offset += chunkBytes) {
+        const end = Math.min(offset + chunkBytes, photo.size);
+        const response = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/images/${index}?offset=${offset}`, {
+          method: 'PUT',
+          headers: { ...headers, 'Content-Type': 'application/octet-stream', 'Upload-Offset': String(offset) },
+          body: photo.file.slice(offset, end),
+        });
+        if (!response.ok) throw new Error(await responseError(response));
+        document.querySelector('#processingTitle').textContent = 'Uploading scene photos';
+        document.querySelector('#processingDetail').textContent = `Photo ${index + 1} of ${photos.length} · ${Math.round((end / photo.size) * 100)}% uploaded`;
+        engineStatus.textContent = `Uploading photo ${index + 1} of ${photos.length} to the GPU engine…`;
+      }
+    }
+    const startedJob = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/start`, { method: 'POST', headers });
+    if (!startedJob.ok) throw new Error(await responseError(startedJob));
+    uploadJobId = null;
+    const started = Date.now();
+    let status;
+    while (Date.now() - started < 45 * 60 * 1000) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const response = await fetch(endpoint + '/jobs/' + encodeURIComponent(job.id), { headers });
+      if (!response.ok) throw new Error(await responseError(response));
+      status = await response.json();
+      document.querySelector('#processingTitle').textContent = status.stage === 'dense' ? 'Building the dense scene' : status.stage === 'sparse' ? 'Finding camera poses' : status.stage === 'scoring' ? 'Scoring point support' : 'Reconstructing scene';
+      document.querySelector('#processingDetail').textContent = status.detail || 'The GPU is processing the uploaded photos…';
+      engineStatus.textContent = status.detail || 'Processing…';
+      if (status.state === 'failed') throw new Error(status.detail || 'The reconstruction failed.');
+      if (status.state === 'completed') break;
+    }
+    if (!status || status.state !== 'completed') throw new Error('This reconstruction took longer than 45 minutes. Check the Colab runtime before retrying.');
+    document.querySelector('#processingTitle').textContent = 'Loading dense result';
+    document.querySelector('#processingDetail').textContent = `${Number(status.pointCount).toLocaleString()} dense points from ${status.registeredImages} of ${status.totalImages} registered images…`;
+    const result = await fetch(endpoint + '/jobs/' + encodeURIComponent(job.id) + '/result', { headers });
+    if (!result.ok) throw new Error(await responseError(result));
+    const resultFile = new File([await result.blob()], 'truvue_dense_confidence.ply', { type: 'application/octet-stream' });
+    if (!await loadResult(resultFile)) throw new Error('The returned dense point cloud could not be loaded by the viewer.');
+    currentCloud.scoreKind = status.scoreType || 'relative local support';
+    document.querySelector('#reliabilityValue').textContent = 'Relative support';
+    document.querySelector('#reliabilityNote').textContent = 'local-density proxy';
+    document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.';
+    engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${status.registeredImages}/${status.totalImages} images registered.`;
+    showToast('Dense reconstruction loaded in TruVue.');
+  } catch (error) {
+    console.error(error);
+    if (uploadJobId) {
+      try { await fetch(`${endpoint}/jobs/${encodeURIComponent(uploadJobId)}`, { method: 'DELETE', headers }); } catch {}
+    }
+    engineStatus.textContent = error.message || 'Could not connect to the reconstruction engine.';
+    showToast(error.message || 'Could not reconstruct this capture set.');
+  } finally {
+    reconstructionRunning = false;
+    overlay.classList.remove('show');
+    updateReconstructionButton();
+  }
+}
+
+async function responseError(response) {
+  try {
+    const data = await response.json();
+    return data.detail || `Reconstruction service error (${response.status}).`;
+  } catch {
+    return `Reconstruction service error (${response.status}).`;
+  }
+}
+
+reconstructButton.addEventListener('click', startReconstruction);
+updateReconstructionButton();
 
 function openResultPicker() { resultInput.click(); }
 document.querySelector('#importResult').addEventListener('click', openResultPicker);

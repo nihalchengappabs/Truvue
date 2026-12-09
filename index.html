@@ -65,16 +65,23 @@
         </article>
 
         <aside class="right-column">
-          <article class="panel upload-panel"><div class="section-kicker">SCENE CAPTURES</div><h2>Add photos and video.</h2><p class="panel-copy">Choose overlapping views of one scene. They’re kept in this browser as a capture set; the reconstruction engine will connect here next.</p>
-            <label class="dropzone" id="dropzone" for="mediaInput"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime" multiple hidden /><span class="upload-icon">↑</span><b>Drop captures here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, MP4, WEBM · up to 150 MB each</small></label>
+          <article class="panel upload-panel"><div class="section-kicker">SCENE CAPTURES</div><h2>Add scene photos.</h2><p class="panel-copy">Choose overlapping views of one scene. Photos stay in this browser until you start reconstruction, then upload directly to the connected GPU engine.</p>
+            <label class="dropzone" id="dropzone" for="mediaInput"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden /><span class="upload-icon">↑</span><b>Drop scene photos here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small></label>
+            <div class="engine-setup">
+              <div class="section-kicker">GPU RECONSTRUCTION</div>
+              <label>Colab engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
+              <label>Session key<input id="engineKey" type="password" placeholder="Paste the engine key" autocomplete="off" /></label>
+              <button class="import-button reconstruct-button" id="reconstructButton" disabled>Reconstruct from photos</button>
+              <p class="engine-status" id="engineStatus" role="status">Connect the GPU engine, then select at least three overlapping photos.</p>
+            </div>
             <div class="upload-foot"><span class="lock-icon">◇</span> Files stay in this browser session</div>
           </article>
           <article class="panel capture-panel"><div class="capture-title"><span class="capture-icon">⌕</span><div><div class="section-kicker">CAPTURE TIP</div><b>Build overlapping coverage</b></div></div><p>Move around the scene in small steps. Keep each surface visible in several sharp photos and avoid changing the scene while you capture.</p><div class="capture-steps"><span>01 <i></i> Walk around</span><span>02 <i></i> Overlap views</span><span>03 <i></i> Keep steady</span></div></article>
         </aside>
       </section>
 
-      <section class="panel files-panel"><div class="files-heading"><div><div class="section-kicker">INPUT FILES</div><h2>Scene capture set <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles" disabled>Clear captures</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your selected photos and videos will appear here.</span></div><div class="capture-status" id="captureStatus">No captures selected.</div></section>
-      <footer class="page-footer"><span>TRUVUE <i>·</i> SEE WHAT’S REAL</span><span>Local preview · Photos are not reconstructed until an engine is connected</span></footer>
+        <section class="panel files-panel"><div class="files-heading"><div><div class="section-kicker">INPUT FILES</div><h2>Scene capture set <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles" disabled>Clear captures</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your selected scene photos will appear here.</span></div><div class="capture-status" id="captureStatus">No captures selected.</div></section>
+      <footer class="page-footer"><span>TRUVUE <i>·</i> SEE WHAT’S REAL</span><span>Photo upload · Dense reconstruction · Relative support view</span></footer>
     </main>
     <div class="toast" id="toast" role="status"></div>
     <div class="processing-overlay" id="processingOverlay"><div class="processing-card"><div class="processing-spinner"></div><b id="processingTitle">Reading reconstruction data</b><span id="processingDetail">Preparing the point cloud for display…</span><div class="progress-track"><i></i></div></div></div>
