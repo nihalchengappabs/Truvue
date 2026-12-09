@@ -20,6 +20,8 @@ The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is
 
 Imported results include a summary of displayed points across lower, middle, and higher relative-reliability bands.
 
+A loaded result can be downloaded as a JSON scene report with point count, score type, reliability bands, and limitations.
+
 The color map ranks the supplied confidence scores or error values. Error values are scaled relative to the imported file's 95th percentile. The display is not a calibrated probability or a guarantee of real-world accuracy.
 
 ## Next integration

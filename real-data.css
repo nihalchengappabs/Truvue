@@ -34,3 +34,5 @@
 .lower-band .band-track i{background:#dc9274}.mid-band .band-track i{background:#e4c276}.higher-band .band-track i{background:#82bd8d}
 .quality-summary p{font-size:8px;color:#929d96;line-height:1.5;margin:8px 0 0}
 @media(max-width:520px){.quality-bands{gap:5px}.quality-band{padding:7px 6px}.quality-band span,.quality-band b{font-size:7px}}
+.report-button:disabled{opacity:.45;cursor:default}
+@media(max-width:520px){.result-actions{flex-wrap:wrap;gap:7px}}

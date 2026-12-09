@@ -135,6 +135,7 @@ function updateResultUI(name, count, unit, scoreKind, errorMessage = '') {
   document.querySelector('#resultFileText').textContent = `${count.toLocaleString()} points · ${unit} · ${name}`;
   document.querySelector('#resultFile').classList.add('loaded');
   document.querySelector('#clearResult').disabled = false;
+  document.querySelector('#downloadReport').disabled = false;
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = errorMessage
     ? errorMessage
     : scoreKind === 'relative error'
@@ -486,6 +487,45 @@ document.querySelector('#resetView').addEventListener('click', () => {
   if (currentCloud) drawCloud();
   else { camera.position.set(0, 0.15, 6.3); camera.lookAt(0, 0, 0); }
 });
+function downloadSceneReport() {
+  if (!currentCloud) return;
+  const pointCount = currentCloud.positions.length / 3;
+  let bands = null;
+  if (currentCloud.scores) {
+    const counts = [0, 0, 0];
+    for (const score of currentCloud.scores) counts[score < 1 / 3 ? 0 : score < 2 / 3 ? 1 : 2]++;
+    bands = {
+      lower: { points: counts[0], percent: pointCount ? Math.round(counts[0] / pointCount * 100) : 0 },
+      middle: { points: counts[1], percent: pointCount ? Math.round(counts[1] / pointCount * 100) : 0 },
+      higher: { points: counts[2], percent: pointCount ? Math.round(counts[2] / pointCount * 100) : 0 },
+    };
+  }
+  const report = {
+    report: 'TruVue scene review',
+    generatedAt: new Date().toISOString(),
+    sourceFile: currentCloud.name,
+    displayedPointCount: pointCount,
+    coordinateUnit: currentCloud.unit,
+    reliabilityType: currentCloud.scoreKind || null,
+    reliabilityBands: bands,
+    stagedCaptureCount: files.length,
+    notes: [
+      'Reliability bands are relative rankings derived from the values supplied in the imported file, not calibrated probabilities.',
+      'This browser visualizes an imported reconstruction; it does not reconstruct the staged captures.',
+    ],
+  };
+  const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  const safeName = (currentCloud.name || 'scene').replace(/[^a-z0-9_-]+/gi, '_');
+  link.href = url;
+  link.download = safeName + '_truvue_report.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast('Scene report downloaded.');
+}
+
+document.querySelector('#downloadReport').addEventListener('click', downloadSceneReport);
 document.querySelector('#clearResult').addEventListener('click', () => {
   currentCloud = null;
   disposeCloud();
@@ -501,6 +541,7 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   document.querySelector('#resultFileText').textContent = 'No output file loaded';
   document.querySelector('#resultFile').classList.remove('loaded');
   document.querySelector('#clearResult').disabled = true;
+  document.querySelector('#downloadReport').disabled = true;
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Photo captures are staged locally. This page does not reconstruct them yet.';
   drawCloud();
 });
