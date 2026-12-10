@@ -21,7 +21,12 @@ The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is
 
 Imported results include a summary of displayed points across lower, middle, and higher relative-reliability bands.
 
-A loaded result can be downloaded as a JSON scene report with point count, score type, reliability bands, and limitations.
+## Review and save a scene
+
+- Switch between **Photo colors**, **Reliability**, and **Neutral** while keeping the current angle and zoom. Photo colors are available for PLY files with RGB values.
+- Drag to rotate and scroll to zoom. **Fit scene** frames the displayed cloud at your current angle. **Flip upright** rotates the view 180°.
+- **Save 3D result** downloads the original loaded PLY or JSON, including any RGB and reliability data in that file. Import it later to review the scene without a GPU session.
+- **Download report** saves a JSON summary with the point count, score type, and reliability bands.
 
 The color map ranks the supplied confidence scores or error values. Error values are scaled relative to the imported file's 95th percentile. The display is not a calibrated probability or a guarantee of real-world accuracy.
 

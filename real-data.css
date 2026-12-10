@@ -43,3 +43,16 @@
 .reconstruct-button{width:100%;padding:9px 10px;font-size:10px}
 .reconstruct-button:disabled{opacity:.45;cursor:default}
 .engine-status{margin:0;color:#8a968e;font-size:8px;line-height:1.45;overflow-wrap:anywhere}
+
+.viewer-tools { flex-wrap: wrap; }
+.viewer-tools button:disabled { opacity: .45; cursor: default; }
+.result-controls, .result-actions { flex-wrap: wrap; }
+.result-actions { margin-left: auto; max-width: 100%; }
+.engine-status[data-outcome="success"] { color: #356447; }
+.engine-status[data-outcome="error"] { color: #a13832; }
+.viewer-tools button:focus-visible, .result-actions button:focus-visible {
+  outline: 2px solid #57846a;
+  outline-offset: 2px;
+}
+#viewerStage:is([data-mode="photo"], [data-mode="neutral"]) .stage-note,
+#viewerStage:is([data-mode="photo"], [data-mode="neutral"]) + .viewer-footer :is(.legend-title, .legend) { visibility: hidden; }

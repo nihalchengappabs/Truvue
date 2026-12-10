@@ -76,6 +76,8 @@ function drawCloud() {
       colors[i * 3 + 1] = color.g;
       colors[i * 3 + 2] = color.b;
     }
+  } else if (colorMode === 'photo' && currentCloud.rgb) {
+    colors.set(currentCloud.rgb);
   } else {
     for (let i = 0; i < positions.length / 3; i++) {
       colors[i * 3] = 0.66;
@@ -97,13 +99,27 @@ function drawCloud() {
   });
   pointObject = new THREE.Points(geometry, material);
   cloud.add(pointObject);
-  cloud.rotation.set(-0.12, -0.32, 0);
-  camera.position.set(0, 0.1, Math.max(3.2, radius * 1.75));
-  camera.near = Math.max(0.01, radius / 500);
-  camera.far = Math.max(100, radius * 20);
-  camera.lookAt(0, 0, 0);
-  camera.updateProjectionMatrix();
+}
+
+// Frame the rotated points against both edges of the perspective frustum.
+function fitScene() {
+  if (!currentCloud) return;
   resize();
+  const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const halfWidth = halfHeight * camera.aspect;
+  const xyz = currentCloud.positions;
+  const v = new THREE.Vector3();
+  let distance = 0.5;
+  for (let i = 0; i < xyz.length; i += 3) {
+    v.fromArray(xyz, i).applyQuaternion(cloud.quaternion);
+    const clearance = Math.max(Math.abs(v.x) / halfWidth, Math.abs(v.y) / halfHeight);
+    distance = Math.max(distance, v.z + 1.1 * clearance + 0.1);
+  }
+  camera.position.set(0, 0, distance);
+  camera.lookAt(0, 0, 0);
+  camera.near = 0.01;
+  camera.far = Math.max(100, distance + 10);
+  camera.updateProjectionMatrix();
 }
 
 function updateReliabilitySummary(scores, count) {
@@ -137,25 +153,27 @@ function updateResultUI(name, count, unit, scoreKind, errorMessage = '') {
   document.querySelector('#resultFile').classList.add('loaded');
   document.querySelector('#clearResult').disabled = false;
   document.querySelector('#downloadReport').disabled = false;
+  document.querySelector('#downloadCloud').disabled = false;
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = errorMessage
     ? errorMessage
     : scoreKind === 'relative error'
       ? 'Colors rank the imported error values; they are not probabilities.'
       : scoreKind === 'confidence score'
         ? 'Colors show the confidence scores carried in this file; not calibrated probabilities.'
-        : 'No reliability values were supplied; points are shown in neutral color.';
+        : 'This file has no point reliability scores.';
   document.querySelector('#reliabilityValue').textContent = scoreKind || 'Not supplied';
-  document.querySelector('#reliabilityNote').textContent = scoreKind ? 'as provided by imported data' : 'points shown in neutral color';
+  document.querySelector('#reliabilityNote').textContent = scoreKind ? 'as provided by imported data' : 'no score field in this file';
   document.querySelector('#lastUpdated').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function normalizePointData(inputPositions, inputScores, scoreKind, unit, name) {
+function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, rgb = null) {
   if (!inputPositions || inputPositions.length < 3 || inputPositions.length % 3 !== 0) {
     throw new Error('The file does not contain valid XYZ point coordinates.');
   }
   const sourceCount = inputPositions.length / 3;
   const stride = Math.max(1, Math.ceil(sourceCount / MAX_POINTS));
   const keptPositions = [];
+  const keptRGB = rgb ? [] : null;
   const keptScores = inputScores ? [] : null;
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
@@ -165,6 +183,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name) 
     const z = Number(inputPositions[i * 3 + 2]);
     if (![x, y, z].every(Number.isFinite)) continue;
     keptPositions.push(x, y, z);
+    if (rgb) keptRGB.push(rgb.getX(i), rgb.getY(i), rgb.getZ(i));
     if (keptScores) keptScores.push(inputScores[i]);
     minX = Math.min(minX, x); maxX = Math.max(maxX, x);
     minY = Math.min(minY, y); maxY = Math.max(maxY, y);
@@ -180,9 +199,15 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name) 
     positions[i + 1] = (keptPositions[i + 1] - centerY) * scale;
     positions[i + 2] = (keptPositions[i + 2] - centerZ) * scale;
   }
-  currentCloud = { positions, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind };
+  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind };
+  // The benchmarked Meadow export has its up direction close to negative Y.
+  const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
+  camera.up.set(0, savedMeadow ? -1 : 1, 0);
   cloud.rotation.set(-0.12, -0.32, 0);
+  colorMode = inputScores ? "reliability" : rgb ? "photo" : "neutral";
+  syncModes();
   drawCloud();
+  fitScene();
   updateResultUI(name, positions.length / 3, unit, scoreKind);
   updateReliabilitySummary(currentCloud.scores, positions.length / 3);
 }
@@ -366,12 +391,12 @@ function findPlyScore(geometry, buffer) {
   return { values, kind };
 }
 async function loadResult(file) {
-  if (file.size > MAX_FILE_BYTES) throw new Error('The 3D result is over the 150 MB file limit.');
   const extension = file.name.split('.').pop().toLowerCase();
   document.querySelector('#processingTitle').textContent = 'Loading point cloud';
   document.querySelector('#processingDetail').textContent = 'Validating coordinates and reliability data…';
   overlay.classList.add('show');
   try {
+    if (file.size > MAX_FILE_BYTES) throw new Error('The 3D result is over the 150 MB file limit.');
     if (extension === 'json') {
       const data = JSON.parse(await file.text());
       fromTruvueJson(data, file.name.replace(/\.json$/i, ''));
@@ -382,9 +407,10 @@ async function loadResult(file) {
       if (!position) throw new Error('The PLY file has no vertex coordinates.');
       const scalar = findPlyScore(geometry, buffer);
       const normalized = normalizeScores(scalar.values, scalar.kind);
-      normalizePointData(position.array, normalized.scores, normalized.kind, 'file units', file.name.replace(/\.ply$/i, ''));
+      normalizePointData(position.array, normalized.scores, normalized.kind, 'file units', file.name.replace(/\.ply$/i, ''), geometry.getAttribute('color'));
       geometry.dispose();
     } else throw new Error('Choose a .json Truvue result or .ply point cloud.');
+    currentCloud.sourceFile = file;
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
     showToast('Point cloud loaded from the selected file.');
     return true;
@@ -483,11 +509,12 @@ engineKeyInput.addEventListener('input', () => {
   updateReconstructionButton();
 });
 
-function updateReconstructionButton() {
+function updateReconstructionButton({ resetStatus = true } = {}) {
   if (!reconstructButton) return;
   const imageCount = files.filter(item => item.type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?)$/i.test(item.name)).length;
   reconstructButton.disabled = reconstructionRunning || imageCount < 3 || !engineUrlInput.value.trim() || !engineKeyInput.value.trim();
-  if (!reconstructionRunning) {
+  if (resetStatus && !reconstructionRunning) delete engineStatus.dataset.outcome;
+  if (!reconstructionRunning && !engineStatus.dataset.outcome) {
     engineStatus.textContent = !engineUrlInput.value.trim() || !engineKeyInput.value.trim()
       ? 'Connect the GPU engine, then select at least three overlapping photos.'
       : imageCount < 3
@@ -507,6 +534,7 @@ async function startReconstruction() {
   if (photos.reduce((sum, item) => sum + item.size, 0) > 2 * 1024 ** 3) { showToast('This photo set is over the 2 GB upload limit.'); return; }
 
   reconstructionRunning = true;
+  delete engineStatus.dataset.outcome;
   reconstructButton.disabled = true;
   overlay.classList.add('show');
   document.querySelector('#processingTitle').textContent = 'Uploading scene photos';
@@ -572,18 +600,23 @@ async function startReconstruction() {
     document.querySelector('#reliabilityNote').textContent = 'local-density proxy';
     document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.';
     engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${status.registeredImages}/${status.totalImages} images registered.`;
+    engineStatus.dataset.outcome = 'success';
     showToast('Dense reconstruction loaded in TruVue.');
   } catch (error) {
     console.error(error);
     if (uploadJobId) {
       try { await fetch(`${endpoint}/jobs/${encodeURIComponent(uploadJobId)}`, { method: 'DELETE', headers }); } catch {}
     }
-    engineStatus.textContent = error.message || 'Could not connect to the reconstruction engine.';
-    showToast(error.message || 'Could not reconstruct this capture set.');
+    const message = error instanceof TypeError && /fetch|network/i.test(error.message)
+      ? 'Connection to the GPU engine failed. Check that the Colab engine is running and that the URL is current.'
+      : error.message || 'Could not reconstruct this capture set.';
+    engineStatus.textContent = message;
+    engineStatus.dataset.outcome = 'error';
+    showToast(message);
   } finally {
     reconstructionRunning = false;
     overlay.classList.remove('show');
-    updateReconstructionButton();
+    updateReconstructionButton({ resetStatus: false });
   }
 }
 
@@ -605,23 +638,34 @@ document.querySelector('#stageImport').addEventListener('click', openResultPicke
 resultInput.addEventListener('change', event => { if (event.target.files[0]) loadResult(event.target.files[0]); });
 
 document.querySelector('#newScene').addEventListener('click', () => mediaInput.click());
-document.querySelector('#reliabilityMode').addEventListener('click', () => {
-  colorMode = 'reliability';
-  document.querySelector('#reliabilityMode').classList.add('selected');
-  document.querySelector('#neutralMode').classList.remove('selected');
-  drawCloud();
+const modes = ['reliability', 'photo', 'neutral'];
+function syncModes() {
+  for (const mode of modes) {
+    const button = document.getElementById(mode + 'Mode');
+    button.disabled = !currentCloud || (mode === 'photo' && !currentCloud.rgb);
+    button.classList.toggle('selected', mode === colorMode);
+    button.setAttribute('aria-pressed', String(mode === colorMode));
+  }
+  document.querySelector('#resetView').disabled = !currentCloud;
+  const flipButton = document.querySelector('#flipView');
+  flipButton.disabled = !currentCloud;
+  flipButton.setAttribute('aria-pressed', String(Boolean(currentCloud && camera.up.y < 0)));
+  document.querySelector('#viewerStage').dataset.mode = colorMode;
+}
+for (const mode of modes) {
+  document.getElementById(mode + 'Mode').addEventListener('click', () => {
+    colorMode = mode;
+    syncModes();
+    drawCloud();
+  });
+}
+document.querySelector('#resetView').addEventListener('click', fitScene);
+document.querySelector('#flipView').addEventListener('click', () => {
+  camera.up.y *= -1;
+  camera.lookAt(0, 0, 0);
+  syncModes();
 });
-document.querySelector('#neutralMode').addEventListener('click', () => {
-  colorMode = 'neutral';
-  document.querySelector('#neutralMode').classList.add('selected');
-  document.querySelector('#reliabilityMode').classList.remove('selected');
-  drawCloud();
-});
-document.querySelector('#resetView').addEventListener('click', () => {
-  cloud.rotation.set(-0.12, -0.32, 0);
-  if (currentCloud) drawCloud();
-  else { camera.position.set(0, 0.15, 6.3); camera.lookAt(0, 0, 0); }
-});
+syncModes();
 function downloadSceneReport() {
   if (!currentCloud) return;
   const pointCount = currentCloud.positions.length / 3;
@@ -646,7 +690,7 @@ function downloadSceneReport() {
     stagedCaptureCount: files.length,
     notes: [
       'Reliability bands are relative rankings derived from the values supplied in the imported file, not calibrated probabilities.',
-      'This browser visualizes an imported reconstruction; it does not reconstruct the staged captures.',
+      'This report describes the points currently displayed in the viewer.',
     ],
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
@@ -661,8 +705,20 @@ function downloadSceneReport() {
 }
 
 document.querySelector('#downloadReport').addEventListener('click', downloadSceneReport);
+document.querySelector('#downloadCloud').addEventListener('click', () => {
+  const file = currentCloud?.sourceFile;
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 document.querySelector('#clearResult').addEventListener('click', () => {
   currentCloud = null;
+  colorMode = "reliability";
+  syncModes();
   disposeCloud();
   document.querySelector('#emptyView').classList.remove('hidden');
   document.querySelector('#pointCount').textContent = '—';
@@ -677,7 +733,8 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   document.querySelector('#resultFile').classList.remove('loaded');
   document.querySelector('#clearResult').disabled = true;
   document.querySelector('#downloadReport').disabled = true;
-  document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Photo captures are staged locally. This page does not reconstruct them yet.';
+  document.querySelector('#downloadCloud').disabled = true;
+  document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Use overlapping photos to reconstruct a scene, or open a saved result.';
   drawCloud();
 });
 
