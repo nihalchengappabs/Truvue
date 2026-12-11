@@ -33,3 +33,7 @@ The color map ranks the supplied confidence scores or error values. Error values
 ## Next integration
 
 The current engine is a temporary Colab service. Its endpoint is session-specific and the Colab runtime must remain connected during reconstruction. A later deployment can replace this temporary endpoint with a persistent GPU service.
+
+## Meadow evaluation
+
+See the [Meadow comparison](docs/meadow/README.md) for results, alignment limits, and repeat instructions.

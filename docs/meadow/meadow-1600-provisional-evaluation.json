@@ -1,0 +1,68 @@
+{
+  "cloud": "meadow-1600.ply",
+  "reference_points": 14342759,
+  "coverage_reference_samples": 96129,
+  "coverage_reference_voxel_m": 0.1,
+  "scale": 1.8701632775716466,
+  "rotation": [
+    [
+      0.37546465924149147,
+      -0.0764550630063968,
+      -0.9236779270943731
+    ],
+    [
+      0.9246706666968155,
+      0.09899408571898549,
+      0.3676742160433998
+    ],
+    [
+      0.06332809653808946,
+      -0.9921465588981041,
+      0.10786453474387352
+    ]
+  ],
+  "translation": [
+    3.897469629303843,
+    -6.937751124723813,
+    3.8784199797911274
+  ],
+  "alignment_method": "matched_camera_centers",
+  "independent_landmark_errors_m": [
+    0.04640442807843186,
+    0.1204735951031603,
+    0.08379466271200572
+  ],
+  "candidate_alignment_p65_m": null,
+  "all": {
+    "points": 76686,
+    "median_m": 0.09157654426864405,
+    "p90_m": 0.5085048512281813,
+    "coverage_10cm_pct": 6.659800892550635,
+    "coverage_20cm_pct": 14.09668258277939
+  },
+  "lower": {
+    "points": 11087,
+    "median_m": 0.38799979648486904,
+    "p90_m": 0.8270633327699786,
+    "coverage_10cm_pct": 2.0233228266183985,
+    "coverage_20cm_pct": 8.685204256779953
+  },
+  "middle": {
+    "points": 20685,
+    "median_m": 0.17866555222955927,
+    "p90_m": 1.0790226807588006,
+    "coverage_10cm_pct": 4.083055061427873,
+    "coverage_20cm_pct": 10.747017029200345
+  },
+  "higher": {
+    "points": 44914,
+    "median_m": 0.056662639990806285,
+    "p90_m": 0.1401215718365645,
+    "coverage_10cm_pct": 3.34134340313537,
+    "coverage_20cm_pct": 7.4233581957577846
+  },
+  "validation_status": "provisional",
+  "original_gate_m": 0.1,
+  "provisional_run_gate_m": 0.15,
+  "independent_corner_pairs_verified": 0
+}
