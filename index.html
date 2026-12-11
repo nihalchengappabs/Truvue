@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#3a0f34" />
+  <meta name="theme-color" content="#17392d" />
   <title>TruVue — Reconstruction workspace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,14 +25,14 @@
       <section class="content-grid">
         <article class="panel viewer-panel" id="review">
           <div class="panel-heading">
-            <div><div class="section-kicker">3D VIEWER</div><h2 id="sceneTitle">No reconstruction loaded <span class="demo-tag">EMPTY</span></h2></div>
+            <div><div class="section-kicker">3D REVIEW</div><h2 id="sceneTitle">Scene viewer <span class="demo-tag"></span></h2></div>
             <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">Reliability</button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">Neutral</button><button class="view-tool" id="flipView" aria-pressed="false">Flip upright</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button><button class="view-tool" id="focusView" aria-pressed="false">Expand viewer</button></div>
           </div>
           <div class="viewer-stage" id="viewerStage" data-scored="false">
             <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Use arrow keys to rotate and plus or minus to zoom."></canvas>
-            <div class="empty-view" id="emptyView"><span class="empty-crosshair">⌖</span><b>No reconstruction loaded</b><p>Add overlapping photos to reconstruct a scene, or open an existing PLY or TruVue JSON file.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
+            <div class="empty-view" id="emptyView"><span class="empty-crosshair" aria-hidden="true">⌖</span><b>No reconstruction loaded</b><p>Add overlapping photos to reconstruct a scene, or open an existing PLY or TruVue JSON file.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
             <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div><div class="stage-corner top-right">DRAG TO ROTATE&nbsp; · &nbsp;SCROLL TO ZOOM</div>
-            <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span>Use overlapping photos to reconstruct a scene, or open a saved result.</span></div>
+            <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span></span></div>
           </div>
           <div class="viewer-footer"><label class="size-control">Point size <input id="pointSize" type="range" min="0.5" max="2.5" step="0.1" value="1" disabled /></label><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
           <details class="quality-summary"><summary>Reliability breakdown</summary>
@@ -79,8 +79,28 @@
         </aside>
       </section>
     </main>
-    <div class="toast" id="toast" role="status"></div>
-    <div class="processing-overlay" id="processingOverlay" role="status"><div class="processing-card"><div class="processing-spinner"></div><b id="processingTitle">Reading reconstruction data</b><span id="processingDetail">Preparing the point cloud for display…</span></div></div>
+    <div class="toast" id="toast" role="status" aria-atomic="true">
+      <strong id="toastTitle" hidden>Error</strong>
+      <span id="toastMessage"></span>
+    </div>
+    <div class="processing-overlay" id="processingOverlay">
+      <div class="processing-card">
+        <div class="processing-spinner" aria-hidden="true"></div>
+        <div role="status" aria-atomic="true">
+          <b id="processingTitle">Loading point cloud</b>
+          <p id="processingDetail"></p>
+        </div>
+        <ol class="processing-stages" id="processingStages" aria-label="Reconstruction stages" hidden>
+          <li data-stage="check">Check readiness</li>
+          <li data-stage="upload">Upload photos</li>
+          <li data-stage="sparse">Find camera poses</li>
+          <li data-stage="dense">Build point cloud</li>
+          <li data-stage="scoring">Score point support</li>
+          <li data-stage="result">Open result</li>
+        </ol>
+        <progress id="uploadProgress" aria-label="Photo upload progress" max="1" value="0" hidden></progress>
+      </div>
+    </div>
   </div>
   <script type="importmap">
     {
