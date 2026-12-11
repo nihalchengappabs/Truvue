@@ -3,88 +3,84 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#101815" />
-  <title>TruVue — Scene confidence, made visible</title>
+  <meta name="theme-color" content="#3a0f34" />
+  <title>TruVue — Reconstruction workspace</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <link rel="stylesheet" href="real-data.css" />
 </head>
 <body>
   <div class="app-shell">
-    <aside class="sidebar">
-      <a class="brand" href="#" aria-label="TruVue home"><span class="brand-mark"><i></i><i></i><i></i></span><span>tru<span class="brand-accent">vue</span></span></a>
-      <div class="side-label">WORKSPACE</div>
-      <button class="nav-item active"><span class="nav-icon">▦</span> Overview</button>
-      <button class="nav-item" id="projectsNav"><span class="nav-icon">◫</span> My scenes <span class="nav-count" id="sceneNavCount">00</span></button>
-      <div class="side-label tools-label">TOOLS</div>
-      <button class="nav-item" id="measureNav"><span class="nav-icon">⌁</span> Measurements</button>
-      <button class="nav-item" id="reportsNav"><span class="nav-icon">▤</span> Reports</button>
-      <div class="sidebar-bottom">
-        <div class="help-card"><div class="help-spark">✳</div><b>Built for careful review</b><p>Imported geometry and reliability values are shown as provided by the reconstruction pipeline.</p></div>
-        <div class="profile"><div class="avatar">N</div><div><b>Project workspace</b><small>Mini project · 2026</small></div><span class="profile-dots">···</span></div>
-      </div>
-    </aside>
-
-    <main class="main">
-      <header class="topbar"><div class="crumb">Workspace <span>/</span> <b>Overview</b></div><div class="top-actions"><span class="status-pill"><i></i> Local prototype</span><button class="icon-button" aria-label="Notifications">♧</button><div class="avatar small-avatar">N</div></div></header>
-      <section class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR SCENE, WITH CONTEXT</div><h1>See what’s real<span class="period">.</span></h1><p class="subheading">Reconstruct a scene from overlapping photos, then inspect its geometry and point reliability.</p></div><button class="quiet-button" id="newScene"><span>＋</span> Add captures</button></section>
-
-      <section class="metrics" aria-label="Workspace summary">
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon mint">◉</span><span class="metric-caption">CAPTURE FILES</span></div><div class="metric-value" id="sceneCount">00</div><div class="metric-note">staged in this browser</div></article>
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon gold">⌖</span><span class="metric-caption">POINTS IN VIEW</span></div><div class="metric-value" id="pointCount">—</div><div class="metric-note">from imported output</div></article>
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon blue">◌</span><span class="metric-caption">RELIABILITY DATA</span></div><div class="metric-value compact" id="reliabilityValue">Not loaded</div><div class="metric-note" id="reliabilityNote">no probability implied</div></article>
-        <article class="metric-card"><div class="metric-top"><span class="metric-icon lavender">◷</span><span class="metric-caption">LAST UPDATED</span></div><div class="metric-value compact" id="lastUpdated">—</div><div class="metric-note">this browser session</div></article>
+    <header class="topbar">
+      <a class="brand" href="#workspace"><span class="brand-mark" aria-hidden="true"></span> TruVue</a>
+      <nav aria-label="Workspace"><a href="#review">Viewer</a><a href="#captures">Captures <span id="sceneNavCount">00</span></a><a href="#exports">Export</a></nav>
+      <button class="primary" id="newScene">+ Add photos</button>
+    </header>
+    <main class="main" id="workspace">
+      <section class="page-heading">
+        <h1>Reconstruction workspace</h1>
+        <p>Build and review 3D reconstructions for vehicle damage and incident documentation.</p>
       </section>
-
       <section class="content-grid">
-        <article class="panel viewer-panel">
+        <article class="panel viewer-panel" id="review">
           <div class="panel-heading">
-            <div><div class="section-kicker">3D SCENE VIEWER</div><h2 id="sceneTitle">No reconstruction loaded <span class="demo-tag">EMPTY</span></h2></div>
-            <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">◉ <span>Reliability</span></button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">⠿ <span>Neutral</span></button><button class="view-tool" id="flipView" aria-pressed="false">Flip upright</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button></div>
+            <div><div class="section-kicker">3D VIEWER</div><h2 id="sceneTitle">No reconstruction loaded <span class="demo-tag">EMPTY</span></h2></div>
+            <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">Reliability</button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">Neutral</button><button class="view-tool" id="flipView" aria-pressed="false">Flip upright</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button><button class="view-tool" id="focusView" aria-pressed="false">Expand viewer</button></div>
           </div>
-          <div class="viewer-stage" id="viewerStage">
-            <canvas id="sceneCanvas" aria-label="Interactive 3D point cloud viewer"></canvas>
-            <div class="empty-view" id="emptyView"><span class="empty-crosshair">⌖</span><b>No reconstruction loaded</b><p>Import a Truvue JSON result or a PLY point cloud to inspect real 3D geometry.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
-            <div class="stage-corner top-left"><i></i> RECONSTRUCTION VIEW</div><div class="stage-corner top-right">DRAG TO ROTATE&nbsp; · &nbsp;SCROLL TO ZOOM</div>
-            <div class="axis-label axis-x">X</div><div class="axis-label axis-y">Y</div><div class="axis-label axis-z">Z</div>
+          <div class="viewer-stage" id="viewerStage" data-scored="false">
+            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Use arrow keys to rotate and plus or minus to zoom."></canvas>
+            <div class="empty-view" id="emptyView"><span class="empty-crosshair">⌖</span><b>No reconstruction loaded</b><p>Add overlapping photos to reconstruct a scene, or open an existing PLY or TruVue JSON file.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
+            <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div><div class="stage-corner top-right">DRAG TO ROTATE&nbsp; · &nbsp;SCROLL TO ZOOM</div>
             <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span>Use overlapping photos to reconstruct a scene, or open a saved result.</span></div>
           </div>
-          <div class="viewer-footer"><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
-          <section class="quality-summary" aria-label="Reliability distribution">
-            <div class="quality-heading"><div><div class="section-kicker">POINT RELIABILITY</div><h3>Distribution in this result</h3></div><span class="relative-badge">RELATIVE</span></div>
+          <div class="viewer-footer"><label class="size-control">Point size <input id="pointSize" type="range" min="0.5" max="2.5" step="0.1" value="1" disabled /></label><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
+          <details class="quality-summary"><summary>Reliability breakdown</summary>
+            <label class="filter-control">Show points
+              <select id="bandFilter" disabled>
+                <option value="all">All reliability bands</option>
+                <option value="0">Lower reliability</option>
+                <option value="1">Middle reliability</option>
+                <option value="2">Higher reliability</option>
+              </select>
+            </label>
             <div class="quality-bands">
               <article class="quality-band lower-band"><div><span>Lower</span><b id="lowerReliability">—</b></div><div class="band-track"><i id="lowerFill"></i></div></article>
               <article class="quality-band mid-band"><div><span>Middle</span><b id="midReliability">—</b></div><div class="band-track"><i id="midFill"></i></div></article>
               <article class="quality-band higher-band"><div><span>Higher</span><b id="higherReliability">—</b></div><div class="band-track"><i id="higherFill"></i></div></article>
             </div>
             <p id="qualityNote">Import a result with per-point confidence or error values to see its distribution.</p>
-          </section>
-          <div class="result-controls"><div class="result-file" id="resultFile"><span class="result-file-icon">◇</span><span id="resultFileText">No output file loaded</span></div><div class="result-actions"><button class="text-button" id="clearResult" disabled>Clear result</button><button class="import-button report-button" id="downloadCloud" disabled>↓ Save 3D result</button><button class="import-button report-button" id="downloadReport" disabled>↓ Download report</button><button class="import-button" id="importResult">↑ Import 3D result</button><input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden /></div></div>
+          </details>
+          <div class="result-controls" id="exports"><div class="result-file" id="resultFile"><span class="result-file-icon">◇</span><span id="resultFileText">No output file loaded</span></div><div class="result-actions"><button class="text-button" id="clearResult" disabled>Clear result</button><button class="import-button report-button" id="downloadCloud" disabled>↓ Save 3D result</button><button class="import-button report-button" id="downloadReport" disabled>↓ Download report</button><button class="import-button" id="importResult">↑ Import 3D result</button><input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden /></div></div>
         </article>
 
         <aside class="right-column">
-          <article class="panel upload-panel"><div class="section-kicker">SCENE CAPTURES</div><h2>Add scene photos.</h2><p class="panel-copy">Choose overlapping views of one scene. Photos stay in this browser until you start reconstruction, then upload directly to the connected GPU engine.</p>
-            <label class="dropzone" id="dropzone" for="mediaInput"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden /><span class="upload-icon">↑</span><b>Drop scene photos here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small></label>
+          <article class="panel upload-panel" id="captures"><h2>Scene captures</h2><p class="panel-copy">Add overlapping photos of the same vehicle or scene.</p>
+            <label class="dropzone" id="dropzone" for="mediaInput" tabindex="0" role="button"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden /><span class="upload-icon">↑</span><b>Drop scene photos here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small></label>
             <div class="engine-setup">
-              <div class="section-kicker">GPU RECONSTRUCTION</div>
+              <details open><summary>GPU connection</summary>
               <label>Colab engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
               <label>Session key<input id="engineKey" type="password" placeholder="Paste the engine key" autocomplete="off" /></label>
-              <button class="import-button reconstruct-button" id="reconstructButton" disabled>Reconstruct from photos</button>
+              </details>
+              <button class="primary reconstruct-button" id="reconstructButton" disabled>Reconstruct from photos</button>
               <p class="engine-status" id="engineStatus" role="status">Connect the GPU engine, then select at least three overlapping photos.</p>
             </div>
             <div class="upload-foot"><span class="lock-icon">◇</span> Photos upload when reconstruction starts</div>
           </article>
-          <article class="panel capture-panel"><div class="capture-title"><span class="capture-icon">⌕</span><div><div class="section-kicker">CAPTURE TIP</div><b>Build overlapping coverage</b></div></div><p>Move around the scene in small steps. Keep each surface visible in several sharp photos and avoid changing the scene while you capture.</p><div class="capture-steps"><span>01 <i></i> Walk around</span><span>02 <i></i> Overlap views</span><span>03 <i></i> Keep steady</span></div></article>
+          <details class="panel capture-guide">
+            <summary>Capture tips</summary>
+            <ul>
+              <li>Start with wide views and move around in small steps.</li>
+              <li>For vehicle damage, take closer views that overlap with the wider photos.</li>
+              <li>Keep the scene still, use even lighting, and avoid glare.</li>
+            </ul>
+          </details>
+        <section class="panel files-panel"><div class="files-heading"><div><h2>Selected photos <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles" disabled>Clear captures</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your selected scene photos will appear here.</span></div><div class="capture-status" id="captureStatus">No captures selected.</div></section>
         </aside>
       </section>
-
-        <section class="panel files-panel"><div class="files-heading"><div><div class="section-kicker">INPUT FILES</div><h2>Scene capture set <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles" disabled>Clear captures</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your selected scene photos will appear here.</span></div><div class="capture-status" id="captureStatus">No captures selected.</div></section>
-      <footer class="page-footer"><span>TRUVUE <i>·</i> SEE WHAT’S REAL</span><span>Photo upload · Dense reconstruction · Relative support view</span></footer>
     </main>
     <div class="toast" id="toast" role="status"></div>
-    <div class="processing-overlay" id="processingOverlay"><div class="processing-card"><div class="processing-spinner"></div><b id="processingTitle">Reading reconstruction data</b><span id="processingDetail">Preparing the point cloud for display…</span><div class="progress-track"><i></i></div></div></div>
+    <div class="processing-overlay" id="processingOverlay" role="status"><div class="processing-card"><div class="processing-spinner"></div><b id="processingTitle">Reading reconstruction data</b><span id="processingDetail">Preparing the point cloud for display…</span></div></div>
   </div>
   <script type="importmap">
     {

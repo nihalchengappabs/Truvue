@@ -1,6 +1,6 @@
 # TruVue
 
-TruVue is a scene review workspace for 3D reconstructions made from photos. The browser dashboard uploads a selected capture set directly to a connected GPU reconstruction engine and loads its returned dense point cloud.
+TruVue is a workspace for reviewing 3D reconstructions of vehicle damage and incident scenes. The browser dashboard uploads a selected capture set directly to a connected GPU reconstruction engine and loads its returned dense point cloud.
 
 ## Run the dashboard
 
@@ -24,9 +24,10 @@ Imported results include a summary of displayed points across lower, middle, and
 ## Review and save a scene
 
 - Switch between **Photo colors**, **Reliability**, and **Neutral** while keeping the current angle and zoom. Photo colors are available for PLY files with RGB values.
-- Drag to rotate and scroll to zoom. **Fit scene** frames the displayed cloud at your current angle. **Flip upright** rotates the view 180°.
+- Drag to rotate and scroll to zoom. With the viewport focused, use the arrow keys to rotate and plus or minus to zoom. **Expand viewer** gives the reconstruction the full window. **Fit scene** frames the displayed cloud at your current angle. **Flip upright** rotates the view 180°.
 - **Save 3D result** downloads the original loaded PLY or JSON, including any RGB and reliability data in that file. Import it later to review the scene without a GPU session.
-- **Download report** saves a JSON summary with the point count, score type, and reliability bands.
+- Open **Reliability breakdown** to isolate the lower, middle, or higher band while keeping your camera angle. The filter changes the view only.
+- **Download report** saves a JSON summary with full cloud band totals and records which band is visible.
 
 The color map ranks the supplied confidence scores or error values. Error values are scaled relative to the imported file's 95th percentile. The display is not a calibrated probability or a guarantee of real-world accuracy.
 

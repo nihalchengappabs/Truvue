@@ -7,6 +7,8 @@ const toast = document.querySelector('#toast');
 const overlay = document.querySelector('#processingOverlay');
 const mediaInput = document.querySelector('#mediaInput');
 const resultInput = document.querySelector('#resultInput');
+const bandFilter = document.querySelector('#bandFilter');
+const pointSize = document.querySelector('#pointSize');
 const dropzone = document.querySelector('#dropzone');
 const files = [];
 const MAX_FILE_BYTES = 150 * 1024 * 1024;
@@ -64,6 +66,16 @@ function disposeCloud() {
   pointObject = null;
 }
 
+function basePointSize(radius) {
+  return clamp(radius * 0.012, 0.018, 0.045);
+}
+
+pointSize.addEventListener('input', () => {
+  if (!pointObject) return;
+  const radius = Math.max(pointObject.geometry.boundingSphere?.radius || 1, 0.1);
+  pointObject.material.size = basePointSize(radius) * Number(pointSize.value);
+});
+
 function drawCloud() {
   if (!currentCloud) return;
   disposeCloud();
@@ -91,7 +103,7 @@ function drawCloud() {
   geometry.computeBoundingSphere();
   const radius = Math.max(geometry.boundingSphere?.radius || 1, 0.1);
   const material = new THREE.PointsMaterial({
-    size: clamp(radius * 0.012, 0.018, 0.045),
+    size: basePointSize(radius) * Number(pointSize.value),
     vertexColors: true,
     transparent: true,
     opacity: 0.96,
@@ -99,6 +111,7 @@ function drawCloud() {
   });
   pointObject = new THREE.Points(geometry, material);
   cloud.add(pointObject);
+  applyBandFilter();
 }
 
 // Frame the rotated points against both edges of the perspective frustum.
@@ -122,12 +135,37 @@ function fitScene() {
   camera.updateProjectionMatrix();
 }
 
+function reliabilityBand(score) {
+  return score < 1 / 3 ? 0 : score < 2 / 3 ? 1 : 2;
+}
+
+function applyBandFilter() {
+  if (!pointObject) return;
+  const { positions, scores } = currentCloud;
+  let visibleCount = positions.length / 3;
+  if (scores && bandFilter.value !== 'all') {
+    const indices = [];
+    const selectedBand = Number(bandFilter.value);
+    for (let i = 0; i < scores.length; i++) {
+      if (reliabilityBand(scores[i]) === selectedBand) indices.push(i);
+    }
+    pointObject.geometry.setIndex(indices);
+    visibleCount = indices.length;
+  } else {
+    pointObject.geometry.setIndex(null);
+  }
+  pointObject.visible = visibleCount > 0;
+  document.querySelector('#mappedPoints').textContent = visibleCount.toLocaleString();
+}
+
+bandFilter.addEventListener('change', applyBandFilter);
+
 function updateReliabilitySummary(scores, count) {
   const labels = ['lowerReliability', 'midReliability', 'higherReliability'];
   const fills = ['lowerFill', 'midFill', 'higherFill'];
   const values = [0, 0, 0];
   if (scores) {
-    for (const score of scores) values[score < 1 / 3 ? 0 : score < 2 / 3 ? 1 : 2]++;
+    for (const score of scores) values[reliabilityBand(score)]++;
   }
   labels.forEach((id, index) => {
     const value = document.querySelector('#' + id);
@@ -138,13 +176,14 @@ function updateReliabilitySummary(scores, count) {
     fill.style.width = scores && count ? (values[index] / count * 100) + '%' : '0%';
   });
   document.querySelector('#qualityNote').textContent = scores
-    ? 'Relative bands across ' + count.toLocaleString() + ' displayed points. These are ranks from this file, not calibrated probabilities.'
+    ? 'Relative bands across ' + count.toLocaleString() + ' points in the loaded cloud. These are ranks from this file, not calibrated probabilities.'
     : 'Import a result with per-point confidence or error values to see its distribution.';
 }
 function updateResultUI(name, count, unit, scoreKind, errorMessage = '') {
+  bandFilter.value = 'all';
+  bandFilter.disabled = !currentCloud?.scores;
+  applyBandFilter();
   document.querySelector('#emptyView').classList.toggle('hidden', Boolean(currentCloud));
-  document.querySelector('#pointCount').textContent = count.toLocaleString();
-  document.querySelector('#mappedPoints').textContent = count.toLocaleString();
   document.querySelector('#sceneTitle').firstChild.textContent = `${name} `;
   const noReliability = !scoreKind || Boolean(errorMessage);
   titleTag.textContent = noReliability ? 'NO SCORE' : 'IMPORTED';
@@ -161,9 +200,6 @@ function updateResultUI(name, count, unit, scoreKind, errorMessage = '') {
       : scoreKind === 'confidence score'
         ? 'Colors show the confidence scores carried in this file; not calibrated probabilities.'
         : 'This file has no point reliability scores.';
-  document.querySelector('#reliabilityValue').textContent = scoreKind || 'Not supplied';
-  document.querySelector('#reliabilityNote').textContent = scoreKind ? 'as provided by imported data' : 'no score field in this file';
-  document.querySelector('#lastUpdated').textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, rgb = null) {
@@ -436,7 +472,6 @@ function updateCaptureList() {
   const list = document.querySelector('#fileList');
   const count = files.length;
   document.querySelector('#fileCount').textContent = count;
-  document.querySelector('#sceneCount').textContent = String(count).padStart(2, '0');
   document.querySelector('#sceneNavCount').textContent = String(count).padStart(2, '0');
   document.querySelector('#clearFiles').disabled = count === 0;
   document.querySelector('#captureStatus').textContent = count
@@ -445,7 +480,7 @@ function updateCaptureList() {
   updateReconstructionButton();
   if (!count) {
     list.className = 'file-list empty-files';
-    list.innerHTML = '<span class="empty-icon">▧</span><span>Your selected photos and videos will appear here.</span>';
+    list.innerHTML = '<span class="empty-icon">▧</span><span>Your selected photos will appear here.</span>';
     return;
   }
   list.className = 'file-list';
@@ -485,6 +520,11 @@ function addCaptures(fileList) {
 }
 
 mediaInput.addEventListener('change', event => addCaptures(event.target.files));
+dropzone.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  mediaInput.click();
+});
 dropzone.addEventListener('dragover', event => { event.preventDefault(); dropzone.classList.add('dragover'); });
 dropzone.addEventListener('dragleave', () => dropzone.classList.remove('dragover'));
 dropzone.addEventListener('drop', event => { event.preventDefault(); dropzone.classList.remove('dragover'); addCaptures(event.dataTransfer.files); });
@@ -596,8 +636,6 @@ async function startReconstruction() {
     const resultFile = new File([await result.blob()], 'truvue_dense_confidence.ply', { type: 'application/octet-stream' });
     if (!await loadResult(resultFile)) throw new Error('The returned dense point cloud could not be loaded by the viewer.');
     currentCloud.scoreKind = status.scoreType || 'relative local support';
-    document.querySelector('#reliabilityValue').textContent = 'Relative support';
-    document.querySelector('#reliabilityNote').textContent = 'local-density proxy';
     document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.';
     engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${status.registeredImages}/${status.totalImages} images registered.`;
     engineStatus.dataset.outcome = 'success';
@@ -635,14 +673,19 @@ updateReconstructionButton();
 function openResultPicker() { resultInput.click(); }
 document.querySelector('#importResult').addEventListener('click', openResultPicker);
 document.querySelector('#stageImport').addEventListener('click', openResultPicker);
-resultInput.addEventListener('change', event => { if (event.target.files[0]) loadResult(event.target.files[0]); });
+resultInput.addEventListener('change', event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (file) loadResult(file);
+});
 
 document.querySelector('#newScene').addEventListener('click', () => mediaInput.click());
 const modes = ['reliability', 'photo', 'neutral'];
 function syncModes() {
   for (const mode of modes) {
     const button = document.getElementById(mode + 'Mode');
-    button.disabled = !currentCloud || (mode === 'photo' && !currentCloud.rgb);
+    button.disabled = !currentCloud || (mode === 'photo' && !currentCloud.rgb)
+      || (mode === 'reliability' && !currentCloud.scores);
     button.classList.toggle('selected', mode === colorMode);
     button.setAttribute('aria-pressed', String(mode === colorMode));
   }
@@ -650,7 +693,9 @@ function syncModes() {
   const flipButton = document.querySelector('#flipView');
   flipButton.disabled = !currentCloud;
   flipButton.setAttribute('aria-pressed', String(Boolean(currentCloud && camera.up.y < 0)));
-  document.querySelector('#viewerStage').dataset.mode = colorMode;
+  stage.dataset.mode = colorMode;
+  stage.dataset.scored = String(Boolean(currentCloud?.scores));
+  pointSize.disabled = !currentCloud;
 }
 for (const mode of modes) {
   document.getElementById(mode + 'Mode').addEventListener('click', () => {
@@ -672,7 +717,7 @@ function downloadSceneReport() {
   let bands = null;
   if (currentCloud.scores) {
     const counts = [0, 0, 0];
-    for (const score of currentCloud.scores) counts[score < 1 / 3 ? 0 : score < 2 / 3 ? 1 : 2]++;
+    for (const score of currentCloud.scores) counts[reliabilityBand(score)]++;
     bands = {
       lower: { points: counts[0], percent: pointCount ? Math.round(counts[0] / pointCount * 100) : 0 },
       middle: { points: counts[1], percent: pointCount ? Math.round(counts[1] / pointCount * 100) : 0 },
@@ -687,10 +732,15 @@ function downloadSceneReport() {
     coordinateUnit: currentCloud.unit,
     reliabilityType: currentCloud.scoreKind || null,
     reliabilityBands: bands,
+    view: {
+      colorMode,
+      reliabilityBand: ['lower', 'middle', 'higher'][bandFilter.value] ?? 'all',
+      visiblePointCount: pointObject?.geometry.index?.count ?? pointCount,
+    },
     stagedCaptureCount: files.length,
     notes: [
       'Reliability bands are relative rankings derived from the values supplied in the imported file, not calibrated probabilities.',
-      'This report describes the points currently displayed in the viewer.',
+      'Reliability band totals describe the full cloud loaded into the viewer. The view section records the active filter.',
     ],
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
@@ -717,15 +767,14 @@ document.querySelector('#downloadCloud').addEventListener('click', () => {
 });
 document.querySelector('#clearResult').addEventListener('click', () => {
   currentCloud = null;
+  bandFilter.value = 'all';
+  bandFilter.disabled = true;
   colorMode = "reliability";
   syncModes();
   disposeCloud();
   document.querySelector('#emptyView').classList.remove('hidden');
-  document.querySelector('#pointCount').textContent = '—';
   document.querySelector('#mappedPoints').textContent = '0';
-  document.querySelector('#reliabilityValue').textContent = 'Not loaded';
   updateReliabilitySummary(null, 0);
-  document.querySelector('#reliabilityNote').textContent = 'no probability implied';
   document.querySelector('#sceneTitle').firstChild.textContent = 'No reconstruction loaded ';
   titleTag.textContent = 'EMPTY';
   titleTag.classList.remove('warning-tag');
@@ -738,9 +787,28 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   drawCloud();
 });
 
-for (const id of ['projectsNav', 'measureNav', 'reportsNav']) {
-  document.querySelector(`#${id}`).addEventListener('click', () => showToast('That workspace view is not part of this first build yet.'));
+const reviewPanel = document.querySelector('#review');
+const focusButton = document.querySelector('#focusView');
+
+function setViewerExpanded(expanded) {
+  reviewPanel.classList.toggle('expanded', expanded);
+  document.body.classList.toggle('viewer-expanded', expanded);
+  for (const element of document.querySelectorAll('.topbar, .page-heading, .right-column')) {
+    element.inert = expanded;
+  }
+  focusButton.textContent = expanded ? 'Exit expanded view' : 'Expand viewer';
+  focusButton.setAttribute('aria-pressed', String(expanded));
 }
+
+focusButton.addEventListener('click', () => {
+  setViewerExpanded(!reviewPanel.classList.contains('expanded'));
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && reviewPanel.classList.contains('expanded')) {
+    setViewerExpanded(false);
+    focusButton.focus();
+  }
+});
 
 canvas.addEventListener('pointerdown', event => {
   drag = { x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y };
@@ -751,11 +819,31 @@ canvas.addEventListener('pointermove', event => {
   cloud.rotation.y = drag.ry + (event.clientX - drag.x) * 0.008;
   cloud.rotation.x = clamp(drag.rx + (event.clientY - drag.y) * 0.008, -1.3, 1.3);
 });
-canvas.addEventListener('pointerup', () => { drag = null; });
-canvas.addEventListener('wheel', event => {
+canvas.addEventListener('lostpointercapture', () => { drag = null; });
+function zoomView(factor) {
+  camera.position.z = clamp(camera.position.z * factor, 0.25, 80);
+}
+
+canvas.addEventListener('keydown', event => {
+  if (!currentCloud) return;
+  switch (event.key) {
+    case 'ArrowLeft': cloud.rotation.y -= 0.12; break;
+    case 'ArrowRight': cloud.rotation.y += 0.12; break;
+    case 'ArrowUp': cloud.rotation.x = clamp(cloud.rotation.x - 0.12, -1.3, 1.3); break;
+    case 'ArrowDown': cloud.rotation.x = clamp(cloud.rotation.x + 0.12, -1.3, 1.3); break;
+    case '+':
+    case '=': zoomView(0.9); break;
+    case '-': zoomView(1.1); break;
+    default: return;
+  }
   event.preventDefault();
-  camera.position.z = clamp(camera.position.z + event.deltaY * 0.004, 2.5, 40);
-  camera.updateProjectionMatrix();
+});
+
+canvas.addEventListener('wheel', event => {
+  if (!currentCloud) return;
+  event.preventDefault();
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
+  zoomView(Math.exp(clamp(event.deltaY * unit * 0.001, -0.35, 0.35)));
 }, { passive: false });
 
 resize();
