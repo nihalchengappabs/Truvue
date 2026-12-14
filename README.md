@@ -1,8 +1,16 @@
 # TruVue
 
-TruVue is a workspace for reviewing 3D reconstructions of vehicle damage and incident scenes. The browser dashboard uploads a selected capture set directly to a connected GPU reconstruction engine and loads its returned dense point cloud.
+TruVue is a prototype for reconstructing and reviewing vehicles and incident scenes in 3D. Upload overlapping photos, run reconstruction, inspect the resulting point cloud in photo colors or by relative reliability, and save it as a PLY.
 
-## Run the dashboard
+## Run the presentation
+
+**Presenter:** Open [TruVue-Presentation.ipynb](TruVue-Presentation.ipynb) in Colab, select a T4 GPU runtime with a positive paid compute balance, and run the setup and presentation cells. Once the notebook prints **Open TruVue**, share the full link with your testers and leave the presentation cell running.
+
+**Guest:** Open the link, add overlapping photos, select a reconstruction mode, and click **Reconstruct from photos**. The result opens in the viewer when processing finishes. Guests use the link directly, without a Colab login, engine URL, or session key. The link works while the presenter’s GPU runtime and tunnel are active. Anyone with the full link can submit a demo job, so use non-sensitive test captures.
+
+If the notebook fails to print a link, check its GPU and tunnel output. If the runtime was reset, rerun setup and launch so the notebook can issue a fresh link.
+
+## Run the dashboard in VS Code
 
 1. Open the repository root in VS Code.
 2. Start **Live Server** from `index.html`.
@@ -11,11 +19,15 @@ TruVue is a workspace for reviewing 3D reconstructions of vehicle damage and inc
 
 The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is needed for the 3D library.
 
-### Present from a guest link
+## Choose a reconstruction mode
 
-Open [TruVue-Presentation.ipynb](TruVue-Presentation.ipynb) in Colab on an eligible T4 runtime. Run the setup and presentation cells, then share the full **Open TruVue** link with your testers. Keep the runtime and presentation cell running while they use it. The presentation link opens the viewer with its GPU engine already connected.
+| Mode | Use it for | Dense settings |
+| --- | --- | --- |
+| **Quick preview** | Checking whether your photos cover the scene | 960 px cap, up to five neighboring views, one stereo pass |
+| **Balanced** (default) | General reconstruction | 1280 px cap, up to five neighboring views, two stereo passes |
+| **High detail** | Reviewing a well-covered scene from sharp photos | 2000 px cap, up to nine neighboring views, two stereo passes |
 
-Select **Quick preview**, **Balanced**, or **High detail** before reconstructing. Balanced is the default. The [engine guide](backend/README.md#reconstruction-modes) describes the settings and how to compare runs.
+The current engine accepts 3–60 JPG, PNG, WEBP, or TIFF images, with a maximum of 150 MB per photo and 2 GB per set under the default limits. For an object, keep it still and move around it in small steps with the same camera. Cover the front, sides, rear, and upper surfaces with overlap. See the [engine guide](backend/README.md#reconstruction-modes) for the comparison procedure.
 
 ## Current behavior
 
@@ -33,14 +45,13 @@ Imported results include a summary of displayed points across lower, middle, and
 - Drag to rotate and scroll to zoom. With the viewport focused, use the arrow keys to rotate and plus or minus to zoom. **Expand viewer** gives the reconstruction the full window. **Fit scene** frames the displayed cloud at your current angle. **Flip upright** rotates the view 180°.
 - **Save 3D result** downloads the original loaded PLY or JSON, including any RGB and reliability data in that file. Import it later to review the scene without a GPU session.
 - Open **Reliability breakdown** to isolate the lower, middle, or higher band while keeping your camera angle. The filter changes the view only.
-- **Download report** saves a JSON summary with full cloud band totals and records which band is visible.
+- **Download report** saves a JSON summary with full cloud band totals and records which band is visible. Results generated in the current session also include the mode, engine processing time, and registered photo count when supplied by the engine.
 
 The color map ranks the supplied confidence scores or error values. Error values are scaled relative to the imported file's 95th percentile. The display is not a calibrated probability or a guarantee of real-world accuracy.
 
-## Next integration
+## Validation and limits
 
-The current engine is a temporary Colab service. Its endpoint is session-specific and the Colab runtime must remain connected during reconstruction. A later deployment can replace this temporary endpoint with a persistent GPU service.
-
-## Meadow evaluation
-
-See the [Meadow comparison](docs/meadow/README.md) for results, alignment limits, and repeat instructions.
+- The signed-in preview reconstructed a teddy bear from 25 of 25 photos and opened a 102,866-point result in TruVue. The public endpoint independently returned a 21,819-point PLY from six photos without credentials. The public browser test reached the viewer, with the upload-to-render check still pending.
+- These runs preceded the three selectable modes. Compare them on the same photos and GPU before drawing conclusions about speed, coverage, or accuracy.
+- See the [Meadow comparison](docs/meadow/README.md) for reference-scan results, alignment limits, and repeat instructions. Missing views can leave holes, and the point cloud can include surrounding objects and surfaces.
+- The current demo uses a temporary GPU runtime and tunnel. A persistent GPU deployment is planned.
