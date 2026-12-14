@@ -11,9 +11,15 @@ TruVue is a workspace for reviewing 3D reconstructions of vehicle damage and inc
 
 The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is needed for the 3D library.
 
+### Present from a guest link
+
+Open [TruVue-Presentation.ipynb](TruVue-Presentation.ipynb) in Colab on an eligible T4 runtime. Run the setup and presentation cells, then share the full **Open TruVue** link with your testers. Keep the runtime and presentation cell running while they use it. The presentation link opens the viewer with its GPU engine already connected.
+
+Select **Quick preview**, **Balanced**, or **High detail** before reconstructing. Balanced is the default. The [engine guide](backend/README.md#reconstruction-modes) describes the settings and how to compare runs.
+
 ## Current behavior
 
-- Selected captures stay in browser memory until **Reconstruct from photos** is clicked. The selected photos are then sent directly to the GPU engine URL entered by the user in 8 MB chunks; the site does not save them on a TruVue server.
+- Selected captures stay in browser memory until **Reconstruct from photos** is clicked. The browser sends the photos to the connected GPU engine in 8 MB chunks. The engine stores the working files for the session.
 - The connected engine performs camera pose estimation and dense multi-view stereo, then returns the generated PLY to the viewer. The Colab runtime must stay connected while the job runs.
 - JSON results can use flat XYZ coordinates, for example `{ "unit": "cm", "xyz": [x, y, z, ...], "upper": [bound, ...] }`, or a `points` array of `{ "x", "y", "z", "confidence" }` objects.
 - PLY point clouds can include a scalar `confidence`, `reliability`, `score`, `error`, `err`, `uncertainty`, or `upper` property. The engine-generated `confidence` field is a relative local-density support proxy, not calibrated accuracy. Files without a reliability property are displayed in a neutral color.

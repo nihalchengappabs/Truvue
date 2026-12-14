@@ -50,3 +50,19 @@ api.terminate()
 Paste the engine URL and session key into TruVue, select at least three overlapping **photos**, and choose **Reconstruct from photos**. The page uploads each photo in 8 MB chunks (so a large scene is not sent as one oversized request), starts the reconstruction, polls progress, and imports the returned PLY into the viewer. The Colab session must remain connected until the result loads.
 
 The generated `confidence` field is a relative local-density support proxy. It helps visualize where the fused cloud has denser neighborhood support; it is not a calibrated probability or a substitute for comparison with ground truth.
+
+## Reconstruction modes
+
+| Mode | Dense image cap | Neighboring source views | Depth maps |
+| --- | ---: | ---: | --- |
+| Quick preview | 960 px | Up to 5 | One filtered photometric pass |
+| Balanced | 1280 px | Up to 5 | Photometric and geometric passes |
+| High detail | 2000 px | Up to 9 | Photometric and geometric passes |
+
+The image cap preserves aspect ratio and does not upscale smaller photos. Source views depend on the cameras that register and overlap. Use Quick preview to check framing and coverage and High detail for the final result when the input photos have enough detail. Clients that omit the optional `profile` field retain the engine's previous settings.
+
+### Compare modes on the same photos
+
+Run each mode with the same captures and GPU. Save the PLY and download its report before starting the next run. Compare registered photos, GPU processing time, visible gaps, and background clutter. The report measures engine processing time after upload and queueing. Compare wall-clock time separately when upload speed matters.
+
+For Meadow, follow the [reference-scan procedure](../docs/meadow/README.md) and compare the distances and coverage at the same thresholds after validating each alignment. Point count alone cannot establish geometric accuracy. For the truck and teddy bear, compare the same angles in Photo colors and check whether each important surface is present.

@@ -575,6 +575,9 @@ const engineUrlInput = document.querySelector('#engineUrl');
 const engineKeyInput = document.querySelector('#engineKey');
 const engineStatus = document.querySelector('#engineStatus');
 const reconstructButton = document.querySelector('#reconstructButton');
+const reconstructionProfile = document.querySelector('#reconstructionProfile');
+const hostedEnginePath = document.querySelector('meta[name="truvue-engine"]')?.content;
+const hostedEngine = hostedEnginePath ? new URL(hostedEnginePath, location.href).href : '';
 engineUrlInput.value = sessionStorage.getItem('truvue-engine-url') || '';
 engineKeyInput.value = sessionStorage.getItem('truvue-engine-key') || '';
 engineUrlInput.addEventListener('input', () => {
@@ -587,6 +590,7 @@ engineKeyInput.addEventListener('input', () => {
 });
 
 function engineEndpoint() {
+  if (hostedEngine) return hostedEngine;
   let url;
   try {
     url = new URL(engineUrlInput.value.trim());
@@ -601,7 +605,8 @@ function engineEndpoint() {
   return url.href.replace(/\/+$/, '');
 }
 
-function reconstructionInputIssue() {
+function engineInputIssue() {
+  if (hostedEngine) return '';
   if (!engineUrlInput.value.trim() || !engineKeyInput.value.trim()) {
     return 'Enter the GPU engine URL and session key.';
   }
@@ -613,6 +618,16 @@ function reconstructionInputIssue() {
   if (!/^[!-~]+$/.test(engineKeyInput.value.trim())) {
     return 'Paste the session key as one line without spaces.';
   }
+  return '';
+}
+
+function engineHeaders() {
+  return hostedEngine ? {} : { Authorization: `Bearer ${engineKeyInput.value.trim()}` };
+}
+
+function reconstructionInputIssue() {
+  const engineIssue = engineInputIssue();
+  if (engineIssue) return engineIssue;
   if (files.length < 3) return `Select at least three overlapping photos (${files.length} selected).`;
   if (files.length > 60) return 'Select no more than 60 photos per scene.';
   if (files.reduce((total, photo) => total + photo.size, 0) > 2 * 1024 ** 3) {
@@ -621,7 +636,7 @@ function reconstructionInputIssue() {
   return '';
 }
 
-const activeJobStorageKey = 'truvue-active-job';
+const activeJobStorageKey = hostedEngine ? `truvue-active-job:${location.pathname}` : 'truvue-active-job';
 let activeJob = readActiveJob();
 
 function readActiveJob() {
@@ -641,15 +656,16 @@ function rememberJob(job) {
 
 function updateReconstructionButton({ resetStatus = true } = {}) {
   const issue = activeJob
-    ? (engineKeyInput.value.trim() ? '' : 'Enter the session key for the active reconstruction.')
+    ? (hostedEngine || engineKeyInput.value.trim() ? '' : 'Enter the session key for the active reconstruction.')
     : reconstructionInputIssue();
   reconstructButton.textContent = activeJob ? 'Reconnect to reconstruction' : 'Reconstruct from photos';
   reconstructButton.disabled = reconstructionRunning || Boolean(issue);
+  reconstructionProfile.disabled = reconstructionRunning || Boolean(activeJob);
   if (resetStatus && !reconstructionRunning) delete engineStatus.dataset.outcome;
   if (!reconstructionRunning && !engineStatus.dataset.outcome) {
     engineStatus.textContent = issue || (activeJob
-      ? `Reconstruction available to reconnect at ${activeJob.endpoint}.`
-      : `${files.length} photos selected. TruVue checks the engine and session key before uploading.`);
+      ? 'Your reconstruction is available to reconnect.'
+      : `${files.length} photos selected. Ready to reconstruct.`);
   }
 }
 
@@ -662,15 +678,18 @@ async function checkEngine(endpoint) {
       signal: AbortSignal.timeout(10000),
     });
   } catch (error) {
-    if (error.name === 'TimeoutError') throw new Error('The GPU engine did not respond within 10 seconds. Check Colab and retry.');
+    if (error.name === 'TimeoutError') throw new Error(hostedEngine ? 'The reconstruction service timed out. Try again shortly.' : 'The GPU engine did not respond within 10 seconds. Check Colab and retry.');
     throw error;
   }
+  if (!response.ok && hostedEngine) throw new Error('The reconstruction service is unavailable. Try again shortly.');
   if (!response.ok) throw new Error(`GPU engine returned HTTP ${response.status}. Check that Colab is running and the engine URL is current.`);
   const engine = await response.json().catch(() => null);
   if (!engine || typeof engine.ok !== 'boolean' || typeof engine.cudaAvailable !== 'boolean') {
+    if (hostedEngine) throw new Error('The reconstruction service is unavailable. Try again shortly.');
     throw new Error('This URL did not return a TruVue engine health response. Paste the engine base URL from Colab.');
   }
   if (!engine.ok || !engine.cudaAvailable) {
+    if (hostedEngine) throw new Error('The reconstruction service has no GPU available right now.');
     throw new Error(engine.detail || 'No CUDA GPU is available. Connect Colab to a GPU runtime and restart the engine.');
   }
 }
@@ -686,9 +705,10 @@ async function startReconstruction() {
   }
   const photos = [...files];
   const endpoint = engineEndpoint();
-  const headers = { Authorization: `Bearer ${engineKeyInput.value.trim()}` };
+  const headers = engineHeaders();
 
   reconstructionRunning = true;
+  reconstructionProfile.disabled = true;
   delete engineStatus.dataset.outcome;
   reconstructButton.disabled = true;
   showProcessing('Checking reconstruction readiness', 'Checking the GPU engine…', 'check');
@@ -696,7 +716,7 @@ async function startReconstruction() {
   let uploadJobId = null;
   try {
     await checkEngine(endpoint);
-    showProcessing('Checking reconstruction readiness', 'Validating the session key and photo list…', 'check');
+    showProcessing('Checking reconstruction readiness', 'Checking the engine and photo list…', 'check');
     engineStatus.textContent = processingDetail.textContent;
 
     // Job creation authenticates the key and checks photo metadata before the first chunk.
@@ -704,9 +724,13 @@ async function startReconstruction() {
       method: 'POST',
       redirect: 'error',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ images: photos.map(item => ({ name: item.name, size: item.size })) }),
+      body: JSON.stringify({
+        images: photos.map(item => ({ name: item.name, size: item.size })),
+        profile: reconstructionProfile.value,
+      }),
     });
     if (created.status === 401 || created.status === 403) {
+      if (hostedEngine) throw new Error('This presentation link has expired. Open a fresh link.');
       throw new Error('The engine rejected the session key. Paste the active key from Colab and retry.');
     }
     if (!created.ok) throw new Error(await responseError(created));
@@ -765,14 +789,25 @@ async function finishReconstruction(job, headers) {
   const jobUrl = `${job.endpoint}/jobs/${encodeURIComponent(job.id)}`;
   const started = Date.now();
   let status;
+  let missedPolls = 0;
   while (Date.now() - started < 45 * 60 * 1000) {
     await new Promise(resolve => setTimeout(resolve, 2000));
-    const response = await fetch(jobUrl, { headers, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+    let response;
+    try {
+      response = await fetch(jobUrl, { headers, cache: 'no-store', signal: AbortSignal.timeout(10000) });
+      if ([502, 503, 504].includes(response.status)) throw new TypeError('Network gateway unavailable.');
+      missedPolls = 0;
+    } catch (error) {
+      if (++missedPolls >= 3) throw error;
+      engineStatus.textContent = 'Connection interrupted. Checking the same job again…';
+      continue;
+    }
     if (response.status === 404 || response.status === 410) {
       rememberJob(null);
       throw new Error('The engine no longer has this job. Select your photos and start a new reconstruction.');
     }
     if (response.status === 401 || response.status === 403) {
+      if (hostedEngine) throw new Error('This presentation link has expired. Open a fresh link.');
       throw new Error('Enter the original engine session key, then reconnect.');
     }
     if (!response.ok) throw new Error(await responseError(response));
@@ -782,6 +817,7 @@ async function finishReconstruction(job, headers) {
       const detail = (status.detail || 'The reconstruction stopped.').split(/ Try sharper photos| Add more overlapping views/i)[0];
       const action = /register enough images|only \d+ images registered/i.test(detail)
         ? 'Select sharper photos with more overlap and visible texture, then click Reconstruct from photos.'
+        : hostedEngine ? 'Click Reconstruct from photos to try again.'
         : 'Check the engine log for the failure, then click Reconstruct from photos to start a new job.';
       throw new Error(`${detail} ${action}`);
     }
@@ -796,7 +832,7 @@ async function finishReconstruction(job, headers) {
       stageTitles[status.stage] ? status.stage : 'sparse');
     engineStatus.textContent = description;
   }
-  if (!status || status.state !== 'completed') throw new Error('This reconstruction took longer than 45 minutes. Check the Colab runtime before retrying.');
+  if (!status || status.state !== 'completed') throw new Error('This reconstruction took longer than 45 minutes. Reconnect to check for a result.');
   showProcessing('Downloading dense result',
     `${Number(status.pointCount).toLocaleString()} points from ${status.registeredImages} of ${status.totalImages} photos`, 'result');
   const result = await fetch(jobUrl + '/result', { headers, signal: AbortSignal.timeout(60000) });
@@ -808,6 +844,12 @@ async function finishReconstruction(job, headers) {
   const resultFile = new File([await result.blob()], 'truvue_dense_confidence.ply', { type: 'application/octet-stream' });
   await loadResult(resultFile);
   currentCloud.scoreKind = status.scoreType || 'relative local support';
+  currentCloud.reconstruction = {
+    mode: status.profile ?? null,
+    processingSeconds: status.processingSeconds ?? null,
+    registeredImages: status.registeredImages,
+    totalImages: status.totalImages,
+  };
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.';
   engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${status.registeredImages}/${status.totalImages} images registered.`;
   engineStatus.dataset.outcome = 'success';
@@ -817,12 +859,13 @@ async function finishReconstruction(job, headers) {
 }
 
 async function reconnectReconstruction() {
-  if (!activeJob || reconstructionRunning || !engineKeyInput.value.trim()) return;
+  if (!activeJob || reconstructionRunning || (!hostedEngine && !engineKeyInput.value.trim())) return;
   reconstructionRunning = true;
+  reconstructionProfile.disabled = true;
   reconstructButton.disabled = true;
   showProcessing('Reconnecting to reconstruction', 'Checking the saved job on the engine…', 'sparse');
   try {
-    await finishReconstruction(activeJob, { Authorization: `Bearer ${engineKeyInput.value.trim()}` });
+    await finishReconstruction(activeJob, engineHeaders());
   } catch (error) {
     showReconstructionError(error);
   } finally {
@@ -837,7 +880,7 @@ function showReconstructionError(error, { uploadInterrupted = false, uploadRelea
   const disconnected = error.name === 'TimeoutError'
     || (error instanceof TypeError && /fetch|network/i.test(error.message));
   let message = disconnected
-    ? `The engine stopped responding during “${processingTitle.textContent}.” Check that it is running and the URL is correct.`
+    ? `The engine stopped responding during “${processingTitle.textContent}.” ` + (hostedEngine ? '' : ' Check that it is running and the URL is correct.')
     : error.message || 'Could not reconstruct this capture set.';
   if (activeJob && !message.includes('then reconnect')) {
     message += ' Click Reconnect to reconstruction when the engine is available.';
@@ -845,6 +888,7 @@ function showReconstructionError(error, { uploadInterrupted = false, uploadRelea
     message += ' Your selected photos are still here.';
     message += uploadReleased
       ? ' Click Reconstruct from photos to retry the upload.'
+      : hostedEngine ? ' Try again when the reconstruction service becomes available.'
       : ' Check the engine connection. If it still reports a busy upload, restart the engine, update its URL and key, and retry.';
   }
   engineStatus.dataset.outcome = 'error';
@@ -934,6 +978,7 @@ function downloadSceneReport() {
     displayedPointCount: pointCount,
     coordinateUnit: currentCloud.unit,
     reliabilityType: currentCloud.scoreKind || null,
+    ...(currentCloud.reconstruction ? { reconstruction: currentCloud.reconstruction } : {}),
     reliabilityBands: bands,
     view: {
       colorMode,

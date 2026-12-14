@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
@@ -32,7 +32,35 @@ MAX_TOTAL_BYTES = int(os.environ.get("TRUVUE_MAX_UPLOAD_BYTES", str(2 * 1024**3)
 MAX_FUSED_POINTS = int(os.environ.get("TRUVUE_MAX_FUSED_POINTS", "2000000"))
 MAX_CHUNK_BYTES = 8 * 1024**2
 API_KEY = os.environ.get("TRUVUE_API_KEY", "")
+DENSE_IMAGE_SIZE = int(os.environ.get("TRUVUE_DENSE_IMAGE_SIZE", "0"))
 ALLOWED = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
+
+
+def prepare_dense_images(pycolmap, dense, model_dir, images, profile):
+    if profile is None and not DENSE_IMAGE_SIZE:
+        return pycolmap.undistort_images(dense, model_dir, images)
+    size, source_views = {
+        None: (DENSE_IMAGE_SIZE, 5),
+        "quick": (960, 5),
+        "balanced": (1280, 5),
+        "detail": (2000, 9),
+    }[profile]
+    options = pycolmap.UndistortCameraOptions()
+    options.max_image_size = size
+    return pycolmap.undistort_images(
+        dense, model_dir, images, undistort_options=options, num_patch_match_src_images=source_views
+    )
+
+
+def build_depth_maps(pycolmap, dense, profile):
+    if profile == "quick":
+        options = pycolmap.PatchMatchOptions()
+        options.geom_consistency = False
+        options.filter = True
+        pycolmap.patch_match_stereo(dense, options=options)
+    else:
+        pycolmap.patch_match_stereo(dense)
+
 
 app = FastAPI(title="TruVue Reconstruction Engine", version="0.1.0")
 app.add_middleware(
@@ -61,6 +89,7 @@ class ImageSpec(BaseModel):
 
 class JobSpec(BaseModel):
     images: list[ImageSpec]
+    profile: Literal["quick", "balanced", "detail"] | None = None
 
 
 def update(job_id: str, **changes: Any) -> None:
@@ -123,6 +152,8 @@ def process_job(job_id: str) -> None:
 
 def _process_job(job_id: str) -> None:
     job = JOBS[job_id]
+    profile = job["profile"]
+    started = time.monotonic()
     root = Path(job["workDir"])
     images = root / "images"
     database = root / "database.db"
@@ -140,8 +171,10 @@ def _process_job(job_id: str) -> None:
         models = run_stage(job_id, "sparse", "Estimating camera poses and sparse geometry…", 0.22, lambda: pycolmap.incremental_mapping(database, images, sparse))
         if not models:
             raise RuntimeError("COLMAP could not register enough images to create a scene. Try sharper photos with more overlap.")
-        model = max(models.values(), key=lambda reconstruction: len(reconstruction.images))
-        registered = len(model.images)
+        model = max(models.values(), key=lambda reconstruction: (
+            reconstruction.num_reg_images(), reconstruction.num_points3D()
+        ))
+        registered = model.num_reg_images()
         if registered < 3:
             raise RuntimeError(f"Only {registered} images registered. Add more overlapping views with visible texture.")
         model_dir = sparse / "best"
@@ -150,13 +183,14 @@ def _process_job(job_id: str) -> None:
         update(job_id, registeredImages=registered, totalImages=len(job["files"]))
 
         dense.mkdir(parents=True, exist_ok=True)
-        run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.38, lambda: pycolmap.undistort_images(dense, model_dir, images))
-        run_stage(job_id, "dense", "Building per-view depth maps with CUDA PatchMatch stereo…", 0.48, lambda: pycolmap.patch_match_stereo(dense))
+        run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.38, lambda: prepare_dense_images(pycolmap, dense, model_dir, images, profile))
+        run_stage(job_id, "dense", "Building per-view depth maps with CUDA PatchMatch stereo…", 0.48, lambda: build_depth_maps(pycolmap, dense, profile))
         fused = dense / "fused.ply"
-        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: pycolmap.stereo_fusion(fused, dense, output_type="ply"))
+        input_type = "photometric" if profile == "quick" else "geometric"
+        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: pycolmap.stereo_fusion(fused, dense, input_type=input_type, output_type="ply"))
         output = root / "truvue_dense_confidence.ply"
         count, _ = add_relative_support(fused, output, job_id)
-        update(job_id, state="completed", stage="completed", detail="Dense reconstruction is ready.", progress=1.0, pointCount=count, resultPath=str(output), scoreType="relative local support")
+        update(job_id, state="completed", stage="completed", detail="Dense reconstruction is ready.", progress=1.0, pointCount=count, resultPath=str(output), scoreType="relative local support", processingSeconds=round(time.monotonic() - started, 1))
     except Exception as error:
         update(job_id, state="failed", stage="failed", detail=str(error), progress=1.0)
 
@@ -208,6 +242,7 @@ def create_job(spec: JobSpec, _: None = Depends(require_api_key)) -> dict[str, A
         records.append({"name": image.name, "size": image.size, "uploaded": 0, "path": str(image_dir / f"capture_{index:04d}{suffix}")})
     job = {"id": job_id, "state": "uploading", "stage": "uploading", "detail": f"Preparing to receive {len(records)} photos…", "progress": 0.01, "createdAt": time.time(), "updatedAt": time.time(), "workDir": str(root), "files": records, "totalImages": len(records), "registeredImages": 0, "uploadedImages": 0, "totalUploadBytes": total, "uploadedBytes": 0}
     with LOCK:
+        job["profile"] = spec.profile
         JOBS[job_id] = job
     return {key: value for key, value in job.items() if key not in {"workDir", "files"}}
 

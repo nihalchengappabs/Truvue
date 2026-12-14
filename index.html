@@ -58,10 +58,17 @@
           <article class="panel upload-panel" id="captures"><h2>Scene captures</h2><p class="panel-copy">Add overlapping photos of the same vehicle or scene.</p>
             <label class="dropzone" id="dropzone" for="mediaInput" tabindex="0" role="button"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden /><span class="upload-icon">↑</span><b>Drop scene photos here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small></label>
             <div class="engine-setup">
-              <details open><summary>GPU connection</summary>
+              <details id="manualEngineSettings" open><summary>GPU connection</summary>
               <label>Colab engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
               <label>Session key<input id="engineKey" type="password" placeholder="Paste the engine key" autocomplete="off" /></label>
               </details>
+              <label>Reconstruction mode
+                <select id="reconstructionProfile">
+                  <option value="balanced">Balanced</option>
+                  <option value="quick">Quick preview</option>
+                  <option value="detail">High detail</option>
+                </select>
+              </label>
               <button class="primary reconstruct-button" id="reconstructButton" disabled>Reconstruct from photos</button>
               <p class="engine-status" id="engineStatus" role="status">Connect the GPU engine, then select at least three overlapping photos.</p>
             </div>
