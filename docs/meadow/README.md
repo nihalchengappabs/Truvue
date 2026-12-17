@@ -29,7 +29,7 @@ Run from the TruVue repo root in PowerShell. Keep scan1.ply and scan2.ply next t
 python -m pip install numpy scipy plyfile
 $project = '..\TruVue Project Files'
 $results = Join-Path $project 'Results\Meadow baseline'
-$scan = Join-Path $project 'Datasets\meadow_dslr_scan_eval\meadow\dslr_scan_eval\scan_alignment.mlp'
+$scan = Join-Path $project 'Datasets\Meadow laser scans\scan_alignment.mlp'
 python scripts/evaluate_meadow.py (Join-Path $results 'truvue_dense_confidence.ply') $scan --landmarks docs/meadow/meadow-1280-transferred-camera-correspondences.json --max-anchor-error 0.15
 python scripts/evaluate_meadow.py (Join-Path $results 'meadow-1600.ply') $scan --landmarks docs/meadow/meadow-1600-camera-correspondences.json --max-anchor-error 0.15
 ```

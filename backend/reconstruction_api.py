@@ -9,6 +9,7 @@ a visualization aid, not a calibrated estimate of geometric accuracy.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -16,6 +17,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Literal
+import hashlib
 
 import numpy as np
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
@@ -31,6 +33,9 @@ MAX_IMAGES = int(os.environ.get("TRUVUE_MAX_IMAGES", "60"))
 MAX_TOTAL_BYTES = int(os.environ.get("TRUVUE_MAX_UPLOAD_BYTES", str(2 * 1024**3)))
 MAX_FUSED_POINTS = int(os.environ.get("TRUVUE_MAX_FUSED_POINTS", "2000000"))
 MAX_CHUNK_BYTES = 8 * 1024**2
+MAX_IMAGE_BYTES = 150 * 1024**2
+JOB_TTL_SECONDS = int(os.environ.get("TRUVUE_JOB_TTL_SECONDS", str(6 * 60 * 60)))
+MIN_IMAGE_DIMENSION = 64
 API_KEY = os.environ.get("TRUVUE_API_KEY", "")
 DENSE_IMAGE_SIZE = int(os.environ.get("TRUVUE_DENSE_IMAGE_SIZE", "0"))
 ALLOWED = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -42,7 +47,7 @@ def prepare_dense_images(pycolmap, dense, model_dir, images, profile):
     size, source_views = {
         None: (DENSE_IMAGE_SIZE, 5),
         "quick": (960, 5),
-        "balanced": (1280, 5),
+        "balanced": (1280, 7),
         "detail": (2000, 9),
     }[profile]
     options = pycolmap.UndistortCameraOptions()
@@ -57,6 +62,10 @@ def build_depth_maps(pycolmap, dense, profile):
         options = pycolmap.PatchMatchOptions()
         options.geom_consistency = False
         options.filter = True
+        pycolmap.patch_match_stereo(dense, options=options)
+    elif profile == "balanced":
+        options = pycolmap.PatchMatchOptions()
+        options.num_iterations = 3
         pycolmap.patch_match_stereo(dense, options=options)
     else:
         pycolmap.patch_match_stereo(dense)
@@ -94,7 +103,71 @@ class JobSpec(BaseModel):
 
 def update(job_id: str, **changes: Any) -> None:
     with LOCK:
-        JOBS[job_id].update(changes, updatedAt=time.time())
+        if job_id in JOBS:
+            JOBS[job_id].update(changes, updatedAt=time.time())
+
+
+def cleanup_expired_jobs(now: float | None = None) -> int:
+    """Remove completed/failed jobs and abandoned uploads after the retention window."""
+    cutoff = (time.time() if now is None else now) - JOB_TTL_SECONDS
+    expired: list[dict[str, Any]] = []
+    with LOCK:
+        for job_id, job in list(JOBS.items()):
+            if job.get("state") in {"uploading", "queued", "running"}:
+                continue
+            if job.get("updatedAt", job.get("createdAt", 0)) < cutoff:
+                expired.append(JOBS.pop(job_id))
+    for job in expired:
+        work_dir = job.get("workDir")
+        if work_dir:
+            shutil.rmtree(work_dir, ignore_errors=True)
+    return len(expired)
+
+
+def expire_abandoned_uploads(now: float | None = None) -> int:
+    """Expire uploads that were started but never completed after the retention window."""
+    cutoff = (time.time() if now is None else now) - JOB_TTL_SECONDS
+    expired: list[dict[str, Any]] = []
+    with LOCK:
+        for job_id, job in list(JOBS.items()):
+            if job.get("state") == "uploading" and job.get("updatedAt", job.get("createdAt", 0)) < cutoff:
+                expired.append(JOBS.pop(job_id))
+    for job in expired:
+        work_dir = job.get("workDir")
+        if work_dir:
+            shutil.rmtree(work_dir, ignore_errors=True)
+    return len(expired)
+
+
+def validate_uploaded_images(job: dict[str, Any]) -> None:
+    """Check decoded image content and reject identical captures before COLMAP."""
+    fingerprints: dict[str, str] = {}
+    invalid: list[str] = []
+    for record in job["files"]:
+        path = Path(record["path"])
+        try:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            with path.open("rb") as stream:
+                signature = stream.read(16)
+            valid_signature = (
+                signature.startswith(b"\xff\xd8\xff")
+                or signature.startswith(b"\x89PNG\r\n\x1a\n")
+                or (signature.startswith(b"RIFF") and signature[8:12] == b"WEBP")
+                or signature.startswith((b"II*\x00", b"MM\x00*", b"II+\x00", b"MM\x00+"))
+            )
+            if not valid_signature:
+                invalid.append(f"{record['name']} (not a readable image)")
+                continue
+            if digest in fingerprints:
+                invalid.append(f"{record['name']} (duplicate of {fingerprints[digest]})")
+            else:
+                fingerprints[digest] = record["name"]
+        except (OSError, ValueError):
+            invalid.append(f"{record['name']} (not a readable image)")
+    if invalid:
+        examples = "; ".join(invalid[:4])
+        more = f" and {len(invalid) - 4} more" if len(invalid) > 4 else ""
+        raise RuntimeError(f"Some selected files are invalid or duplicated: {examples}{more}. Remove them and retry.")
 
 
 def run_stage(job_id: str, stage: str, detail: str, progress: float, operation: Any) -> Any:
@@ -164,6 +237,7 @@ def _process_job(job_id: str) -> None:
 
         if not any(images.iterdir()):
             raise RuntimeError("No image files were received.")
+        validate_uploaded_images(job)
 
         run_stage(job_id, "sparse", "Detecting image features and estimating camera calibration…", 0.05, lambda: pycolmap.extract_features(database, images))
         run_stage(job_id, "sparse", "Matching overlapping photo views…", 0.12, lambda: pycolmap.match_exhaustive(database))
@@ -180,7 +254,7 @@ def _process_job(job_id: str) -> None:
         model_dir = sparse / "best"
         model_dir.mkdir(parents=True, exist_ok=True)
         model.write(str(model_dir))
-        update(job_id, registeredImages=registered, totalImages=len(job["files"]))
+        update(job_id, registeredImages=registered, totalImages=len(job["files"]), registrationRatio=round(registered / len(job["files"]), 4), sparsePointCount=model.num_points3D())
 
         dense.mkdir(parents=True, exist_ok=True)
         run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.38, lambda: prepare_dense_images(pycolmap, dense, model_dir, images, profile))
@@ -211,6 +285,8 @@ def health() -> dict[str, Any]:
 
 @app.post("/jobs", status_code=201)
 def create_job(spec: JobSpec, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    cleanup_expired_jobs()
+    expire_abandoned_uploads()
     if len(spec.images) < 3:
         raise HTTPException(400, "Select at least three overlapping photos.")
     if len(spec.images) > MAX_IMAGES:
@@ -235,6 +311,12 @@ def create_job(spec: JobSpec, _: None = Depends(require_api_key)) -> dict[str, A
         if image.size <= 0:
             shutil.rmtree(root, ignore_errors=True)
             raise HTTPException(400, f"{image.name} is empty.")
+        if image.size > MAX_IMAGE_BYTES:
+            shutil.rmtree(root, ignore_errors=True)
+            raise HTTPException(413, f"{image.name} exceeds the 150 MB per-photo limit.")
+        if not re.fullmatch(r"[^/\\\x00-\x1f]{1,255}", image.name) or image.name in {".", ".."}:
+            shutil.rmtree(root, ignore_errors=True)
+            raise HTTPException(400, "A photo has an invalid filename.")
         total += image.size
         if total > MAX_TOTAL_BYTES:
             shutil.rmtree(root, ignore_errors=True)
@@ -305,6 +387,7 @@ def cancel_upload(job_id: str, _: None = Depends(require_api_key)) -> dict[str, 
 
 @app.get("/jobs/{job_id}")
 def get_job(job_id: str, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    cleanup_expired_jobs()
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(404, "Reconstruction job not found.")
@@ -313,6 +396,7 @@ def get_job(job_id: str, _: None = Depends(require_api_key)) -> dict[str, Any]:
 
 @app.get("/jobs/{job_id}/result")
 def get_result(job_id: str, _: None = Depends(require_api_key)) -> FileResponse:
+    cleanup_expired_jobs()
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(404, "Reconstruction job not found.")
