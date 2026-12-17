@@ -4,7 +4,7 @@ TruVue is a prototype for reconstructing and reviewing vehicles and incident sce
 
 ## Run the presentation
 
-**Presenter:** Open [TruVue-Presentation.ipynb](TruVue-Presentation.ipynb) in Colab, select a T4 GPU runtime with a positive paid compute balance, and run the setup and presentation cells. Once the notebook prints **Open TruVue**, share the full link with your testers and leave the presentation cell running.
+**Presenter:** Open `..\TruVue Project Files\Notebooks\TruVue-Presentation.ipynb` in Colab, select a GPU runtime, and run the setup and presentation cells. Once the notebook prints **Open TruVue**, share the full link with your testers and leave the presentation cell running.
 
 **Guest:** Open the link, add overlapping photos, select a reconstruction mode, and click **Reconstruct from photos**. The result opens in the viewer when processing finishes. Guests use the link directly, without a Colab login, engine URL, or session key. The link works while the presenter’s GPU runtime and tunnel are active. Anyone with the full link can submit a demo job, so use non-sensitive test captures.
 
@@ -53,5 +53,5 @@ The color map ranks the supplied confidence scores or error values. Error values
 
 - The signed-in preview reconstructed a teddy bear from 25 of 25 photos and opened a 102,866-point result in TruVue. The public endpoint independently returned a 21,819-point PLY from six photos without credentials. The public browser test reached the viewer, with the upload-to-render check still pending.
 - These runs preceded the three selectable modes. Compare them on the same photos and GPU before drawing conclusions about speed, coverage, or accuracy.
-- See the [Meadow comparison](docs/meadow/README.md) for reference-scan results, alignment limits, and repeat instructions. Missing views can leave holes, and the point cloud can include surrounding objects and surfaces.
+- Meadow reference-scan evaluation files and repeat instructions are stored in `..\TruVue Project Files\Documents\Meadow evaluation\meadow`. Missing views can leave holes, and the point cloud can include surrounding objects and surfaces.
 - The current demo uses a temporary GPU runtime and tunnel. A persistent GPU deployment is planned.

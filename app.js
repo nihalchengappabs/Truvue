@@ -37,6 +37,8 @@ let colorMode = 'reliability';
 let pointObject = null;
 let currentCloud = null;
 let drag = null;
+let focusPointLocal = null;
+const initialCameraUp = new THREE.Vector3(0, 1, 0);
 let toastTimer;
 let reconstructionRunning = false;
 
@@ -144,7 +146,7 @@ function fitScene() {
   const v = new THREE.Vector3();
   let distance = 0.5;
   for (let i = 0; i < xyz.length; i += 3) {
-    v.fromArray(xyz, i).applyQuaternion(cloud.quaternion);
+    v.fromArray(xyz, i).applyQuaternion(cloud.quaternion).add(cloud.position);
     const clearance = Math.max(Math.abs(v.x) / halfWidth, Math.abs(v.y) / halfHeight);
     distance = Math.max(distance, v.z + 1.1 * clearance + 0.1);
   }
@@ -259,6 +261,11 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
   // The benchmarked Meadow export has its up direction close to negative Y.
   const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
   camera.up.set(0, savedMeadow ? -1 : 1, 0);
+  initialCameraUp.copy(camera.up);
+  focusPointLocal = null;
+  cloud.position.set(0, 0, 0);
+  stage.dataset.focused = 'false';
+  document.querySelector('#viewHint').textContent = 'Click a point to focus · drag to orbit · scroll to zoom';
   cloud.rotation.set(-0.12, -0.32, 0);
   colorMode = inputScores ? "reliability" : rgb ? "photo" : "neutral";
   syncModes();
@@ -944,6 +951,9 @@ function syncModes() {
     button.setAttribute('aria-pressed', String(mode === colorMode));
   }
   document.querySelector('#resetView').disabled = !currentCloud;
+  for (const id of ['rotateLeft', 'rotateRight', 'rotateUp', 'rotateDown', 'zoomIn', 'zoomOut', 'resetOrientation']) {
+    document.getElementById(id).disabled = !currentCloud;
+  }
   const flipButton = document.querySelector('#flipView');
   flipButton.disabled = !currentCloud;
   flipButton.setAttribute('aria-pressed', String(Boolean(currentCloud && camera.up.y < 0)));
@@ -960,6 +970,30 @@ for (const mode of modes) {
   });
 }
 document.querySelector('#resetView').addEventListener('click', fitScene);
+const rotateStep = 0.16;
+function updateFocusedPivot() {
+  if (focusPointLocal) cloud.position.copy(focusPointLocal).applyQuaternion(cloud.quaternion).negate();
+}
+function rotateView(horizontal, vertical) {
+  cloud.rotation.y += horizontal;
+  cloud.rotation.x = clamp(cloud.rotation.x + vertical, -1.3, 1.3);
+  updateFocusedPivot();
+}
+document.querySelector('#rotateLeft').addEventListener('click', () => rotateView(-rotateStep, 0));
+document.querySelector('#rotateRight').addEventListener('click', () => rotateView(rotateStep, 0));
+document.querySelector('#rotateUp').addEventListener('click', () => rotateView(0, -rotateStep));
+document.querySelector('#rotateDown').addEventListener('click', () => rotateView(0, rotateStep));
+document.querySelector('#zoomIn').addEventListener('click', () => zoomView(0.85));
+document.querySelector('#zoomOut').addEventListener('click', () => zoomView(1.18));
+document.querySelector('#resetOrientation').addEventListener('click', () => {
+  focusPointLocal = null;
+  cloud.position.set(0, 0, 0);
+  cloud.rotation.set(-0.12, -0.32, 0);
+  camera.up.copy(initialCameraUp);
+  stage.dataset.focused = 'false';
+  document.querySelector('#viewHint').textContent = 'Click a point to focus · drag to orbit · scroll to zoom';
+  fitScene();
+});
 document.querySelector('#flipView').addEventListener('click', () => {
   camera.up.y *= -1;
   camera.lookAt(0, 0, 0);
@@ -1068,15 +1102,49 @@ document.addEventListener('keydown', event => {
 });
 
 canvas.addEventListener('pointerdown', event => {
-  drag = { x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y };
+  if (!currentCloud || event.button !== 0) return;
+  drag = { x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y, moved: false };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
   if (!drag || !currentCloud) return;
-  cloud.rotation.y = drag.ry + (event.clientX - drag.x) * 0.008;
-  cloud.rotation.x = clamp(drag.rx + (event.clientY - drag.y) * 0.008, -1.3, 1.3);
+  const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+  if (Math.hypot(dx, dy) > 4) drag.moved = true;
+  cloud.rotation.y = drag.ry + dx * 0.0055;
+  cloud.rotation.x = clamp(drag.rx + dy * 0.0055, -1.3, 1.3);
+  updateFocusedPivot();
+  stage.classList.toggle('is-dragging', drag.moved);
 });
-canvas.addEventListener('lostpointercapture', () => { drag = null; });
+function focusPointAt(event) {
+  if (!currentCloud) return;
+  resize();
+  cloud.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const { positions } = currentCloud;
+  const projected = new THREE.Vector3();
+  let nearestIndex = -1, nearestDistance = Infinity;
+  for (let i = 0; i < positions.length; i += 3) {
+    projected.fromArray(positions, i).applyQuaternion(cloud.quaternion).add(cloud.position).project(camera);
+    if (projected.z < -1 || projected.z > 1) continue;
+    const dx = (projected.x + 1) * 0.5 * canvas.clientWidth - event.offsetX;
+    const dy = (1 - projected.y) * 0.5 * canvas.clientHeight - event.offsetY;
+    const distance = dx * dx + dy * dy;
+    if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
+  }
+  if (nearestIndex < 0 || nearestDistance > 48 * 48) return;
+  focusPointLocal = new THREE.Vector3().fromArray(positions, nearestIndex);
+  updateFocusedPivot();
+  stage.dataset.focused = 'true';
+  document.querySelector('#viewHint').textContent = 'Focused point · click another point to refocus · drag to orbit';
+}
+canvas.addEventListener('pointerup', event => {
+  if (!drag) return;
+  const clicked = !drag.moved;
+  drag = null;
+  stage.classList.remove('is-dragging');
+  if (clicked) focusPointAt(event);
+});
+canvas.addEventListener('lostpointercapture', () => { drag = null; stage.classList.remove('is-dragging'); });
 function zoomView(factor) {
   camera.position.z = clamp(camera.position.z * factor, 0.25, 80);
 }
@@ -1084,10 +1152,10 @@ function zoomView(factor) {
 canvas.addEventListener('keydown', event => {
   if (!currentCloud) return;
   switch (event.key) {
-    case 'ArrowLeft': cloud.rotation.y -= 0.12; break;
-    case 'ArrowRight': cloud.rotation.y += 0.12; break;
-    case 'ArrowUp': cloud.rotation.x = clamp(cloud.rotation.x - 0.12, -1.3, 1.3); break;
-    case 'ArrowDown': cloud.rotation.x = clamp(cloud.rotation.x + 0.12, -1.3, 1.3); break;
+    case 'ArrowLeft': rotateView(-0.12, 0); break;
+    case 'ArrowRight': rotateView(0.12, 0); break;
+    case 'ArrowUp': rotateView(0, -0.12); break;
+    case 'ArrowDown': rotateView(0, 0.12); break;
     case '+':
     case '=': zoomView(0.9); break;
     case '-': zoomView(1.1); break;

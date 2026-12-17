@@ -65,4 +65,4 @@ The image cap preserves aspect ratio and does not upscale smaller photos. Source
 
 Run each mode with the same captures and GPU. Save the PLY and download its report before starting the next run. Compare registered photos, GPU processing time, visible gaps, and background clutter. The report measures engine processing time after upload and queueing. Compare wall-clock time separately when upload speed matters.
 
-For Meadow, follow the [reference-scan procedure](../docs/meadow/README.md) and compare the distances and coverage at the same thresholds after validating each alignment. Point count alone cannot establish geometric accuracy. For the truck and teddy bear, compare the same angles in Photo colors and check whether each important surface is present.
+For Meadow, follow the reference-scan procedure in `..\TruVue Project Files\Documents\Meadow evaluation\meadow\README.md` and compare distances and coverage after validating each alignment. Point count alone cannot establish geometric accuracy. For the truck and teddy bear, compare the same angles in Photo colors and check whether each important surface is present.
