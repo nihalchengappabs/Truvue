@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=viewer-focus-1" />
+  <link rel="stylesheet" href="style.css?v=viewer-pivot-3" />
 </head>
 <body>
   <div class="app-shell">
@@ -26,10 +26,10 @@
         <article class="panel viewer-panel" id="review">
           <div class="panel-heading">
             <div><div class="section-kicker">3D REVIEW</div><h2 id="sceneTitle">Scene viewer <span class="demo-tag"></span></h2></div>
-            <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">Reliability</button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">Neutral</button><button class="view-tool" id="flipView" aria-pressed="false">Flip upright</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button><button class="view-tool" id="focusView" aria-pressed="false">Expand viewer</button></div>
+            <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">Reliability</button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">Neutral</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button><button class="view-tool" id="focusView" aria-pressed="false">Expand viewer</button></div>
           </div>
           <div class="viewer-stage" id="viewerStage" data-scored="false">
-            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Drag to rotate, scroll to zoom, or use the navigation buttons."></canvas>
+            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Click or scroll over a point to focus it, then drag to rotate around that point."></canvas>
             <div class="empty-view" id="emptyView"><span class="empty-crosshair" aria-hidden="true">⌖</span><b>No reconstruction loaded</b><p>Add overlapping photos to reconstruct a scene, or open an existing PLY or TruVue JSON file.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
             <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div>
             <div class="viewer-navigation" role="group" aria-label="3D navigation">
@@ -128,6 +128,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=viewer-focus-1"></script>
+  <script type="module" src="app.js?v=viewer-pivot-4"></script>
 </body>
 </html>

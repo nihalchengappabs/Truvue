@@ -1,6 +1,6 @@
 # TruVue GPU engine (temporary Colab runtime)
 
-This is the reconstruction service that the TruVue page uploads photos to. It runs COLMAP sparse reconstruction followed by CUDA PatchMatch stereo and stereo fusion, then returns a dense PLY to the page. It avoids rebuilding COLMAP from source by using the CUDA 12 PyCOLMAP Linux wheel for Colab.
+This is the reconstruction service that the TruVue page uploads photos to. It runs COLMAP sparse reconstruction followed by CUDA PatchMatch stereo and stereo fusion, aligns the fused cloud's up direction from the registered camera poses, then returns a dense PLY to the page. It avoids rebuilding COLMAP from source by using the CUDA 12 PyCOLMAP Linux wheel for Colab.
 
 ## Start the engine in Colab
 

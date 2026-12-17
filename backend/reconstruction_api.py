@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import hashlib
 import shutil
+import struct
 import subprocess
 import threading
 import time
@@ -75,6 +76,102 @@ def build_depth_maps(pycolmap, dense, profile):
         pycolmap.patch_match_stereo(dense, options=options)
     else:
         pycolmap.patch_match_stereo(dense)
+
+
+def camera_up_direction(images_bin: Path) -> np.ndarray | None:
+    """Estimate scene up from COLMAP camera orientations stored in images.bin."""
+    directions = []
+    with images_bin.open("rb") as stream:
+        image_count_data = stream.read(8)
+        if len(image_count_data) != 8:
+            return None
+        image_count = struct.unpack("<Q", image_count_data)[0]
+        for _ in range(image_count):
+            header = stream.read(4 + 8 * 7 + 4)
+            if len(header) != 64:
+                return None
+            values = struct.unpack("<I7dI", header)
+            qw, qx, qy, qz = values[1:5]
+            name = bytearray()
+            while True:
+                char = stream.read(1)
+                if not char or char == b"\0":
+                    break
+                name.extend(char)
+            if not char:
+                return None
+            count_data = stream.read(8)
+            if len(count_data) != 8:
+                return None
+            observations = struct.unpack("<Q", count_data)[0]
+            stream.seek(observations * 24, os.SEEK_CUR)
+
+            norm = float(np.linalg.norm([qw, qx, qy, qz]))
+            if norm <= 1e-12:
+                continue
+            qw, qx, qy, qz = np.asarray([qw, qx, qy, qz]) / norm
+            rotation = np.array([
+                [1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw)],
+                [2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw)],
+                [2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy)],
+            ])
+            # COLMAP camera coordinates point down image rows along +Y.
+            up = -rotation[1, :]
+            if np.all(np.isfinite(up)):
+                directions.append(up)
+
+    if len(directions) < 3:
+        return None
+    directions = np.asarray(directions)
+    agreement = directions @ directions.T
+    seed = directions[int(np.argmax(agreement.sum(axis=1)))]
+    aligned = directions[(directions @ seed) > 0.5]
+    # Prefer the majority orientation; if photos were taken at mixed rolls,
+    # the camera-up medoid still gives a stable default instead of skipping alignment.
+    mean_up = aligned.mean(axis=0) if len(aligned) >= 3 else seed
+    magnitude = float(np.linalg.norm(mean_up))
+    return mean_up / magnitude if magnitude > 0.25 else None
+
+
+def orient_cloud_y_up(ply_path: Path, images_bin: Path) -> bool:
+    """Rotate a fused COLMAP cloud so the majority camera-up direction is +Y."""
+    up = camera_up_direction(images_bin)
+    if up is None:
+        return False
+    target = np.array([0.0, 1.0, 0.0])
+    axis = np.cross(up, target)
+    sine = float(np.linalg.norm(axis))
+    cosine = float(np.clip(np.dot(up, target), -1.0, 1.0))
+    if sine < 1e-8:
+        rotation = np.eye(3) if cosine > 0 else np.diag([1.0, -1.0, -1.0])
+    else:
+        cross = np.array([
+            [0.0, -axis[2], axis[1]],
+            [axis[2], 0.0, -axis[0]],
+            [-axis[1], axis[0], 0.0],
+        ])
+        rotation = np.eye(3) + cross + cross @ cross * ((1.0 - cosine) / (sine * sine))
+
+    ply = PlyData.read(str(ply_path))
+    vertices = ply["vertex"].data.copy()
+    names = vertices.dtype.names or ()
+    if not all(axis_name in names for axis_name in ("x", "y", "z")):
+        raise RuntimeError("The fused PLY does not contain XYZ coordinates.")
+    if any(vertices.dtype.fields[axis_name][0].kind != "f" for axis_name in ("x", "y", "z")):
+        raise RuntimeError("The fused PLY coordinates must use floating-point values for upright alignment.")
+    xyz = np.column_stack([vertices[axis_name] for axis_name in ("x", "y", "z")]).astype(np.float64)
+    aligned_xyz = xyz @ rotation.T
+    for index, axis_name in enumerate(("x", "y", "z")):
+        vertices[axis_name] = aligned_xyz[:, index]
+    elements = [PlyElement.describe(vertices, "vertex")]
+    for element in ply.elements:
+        if element.name != "vertex":
+            elements.append(element)
+    temporary = ply_path.with_suffix(".upright.tmp.ply")
+    comments = list(ply.comments) + ["TruVue oriented upright from registered camera poses; Y is up"]
+    PlyData(elements, text=ply.text, byte_order=ply.byte_order, comments=comments, obj_info=ply.obj_info).write(str(temporary))
+    temporary.replace(ply_path)
+    return True
 
 
 app = FastAPI(title="TruVue Reconstruction Engine", version="0.1.0")
@@ -268,6 +365,14 @@ def _process_job(job_id: str) -> None:
         fused = dense / "fused.ply"
         input_type = "photometric" if profile == "quick" else "geometric"
         run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: pycolmap.stereo_fusion(fused, dense, input_type=input_type, output_type="ply"))
+        upright = orient_cloud_y_up(fused, model_dir / "images.bin")
+        update(
+            job_id,
+            stage="dense",
+            detail="Aligning the scene upright from camera direction…" if upright else "Using COLMAP scene orientation…",
+            progress=0.86,
+            uprightAligned=upright,
+        )
         output = root / "truvue_dense_confidence.ply"
         count, _ = add_relative_support(fused, output, job_id)
         update(job_id, state="completed", stage="completed", detail="Dense reconstruction is ready.", progress=1.0, pointCount=count, resultPath=str(output), scoreType="relative local support", processingSeconds=round(time.monotonic() - started, 1))

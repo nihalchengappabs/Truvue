@@ -38,7 +38,7 @@ let pointObject = null;
 let currentCloud = null;
 let drag = null;
 let focusPointLocal = null;
-const initialCameraUp = new THREE.Vector3(0, 1, 0);
+const initialCloudRotation = new THREE.Euler(0, 0, 0);
 let toastTimer;
 let reconstructionRunning = false;
 
@@ -260,13 +260,15 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
   currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind };
   // The benchmarked Meadow export has its up direction close to negative Y.
   const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
-  camera.up.set(0, savedMeadow ? -1 : 1, 0);
-  initialCameraUp.copy(camera.up);
+  camera.up.set(0, 1, 0);
   focusPointLocal = null;
   cloud.position.set(0, 0, 0);
   stage.dataset.focused = 'false';
-  document.querySelector('#viewHint').textContent = 'Click a point to focus · drag to orbit · scroll to zoom';
-  cloud.rotation.set(-0.12, -0.32, 0);
+  document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
+  // New engine output is written Y-up. The saved Meadow benchmark predates
+  // that conversion and needs a one-time half-turn to preserve its upright view.
+  initialCloudRotation.set(0, 0, savedMeadow ? Math.PI : 0);
+  cloud.rotation.copy(initialCloudRotation);
   colorMode = inputScores ? "reliability" : rgb ? "photo" : "neutral";
   syncModes();
   drawCloud();
@@ -954,9 +956,6 @@ function syncModes() {
   for (const id of ['rotateLeft', 'rotateRight', 'rotateUp', 'rotateDown', 'zoomIn', 'zoomOut', 'resetOrientation']) {
     document.getElementById(id).disabled = !currentCloud;
   }
-  const flipButton = document.querySelector('#flipView');
-  flipButton.disabled = !currentCloud;
-  flipButton.setAttribute('aria-pressed', String(Boolean(currentCloud && camera.up.y < 0)));
   stage.dataset.mode = colorMode;
   stage.dataset.loaded = String(Boolean(currentCloud));
   stage.dataset.scored = String(Boolean(currentCloud?.scores));
@@ -988,16 +987,11 @@ document.querySelector('#zoomOut').addEventListener('click', () => zoomView(1.18
 document.querySelector('#resetOrientation').addEventListener('click', () => {
   focusPointLocal = null;
   cloud.position.set(0, 0, 0);
-  cloud.rotation.set(-0.12, -0.32, 0);
-  camera.up.copy(initialCameraUp);
+  cloud.rotation.copy(initialCloudRotation);
+  camera.up.set(0, 1, 0);
   stage.dataset.focused = 'false';
-  document.querySelector('#viewHint').textContent = 'Click a point to focus · drag to orbit · scroll to zoom';
+  document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
   fitScene();
-});
-document.querySelector('#flipView').addEventListener('click', () => {
-  camera.up.y *= -1;
-  camera.lookAt(0, 0, 0);
-  syncModes();
 });
 syncModes();
 function downloadSceneReport() {
@@ -1120,14 +1114,17 @@ function focusPointAt(event) {
   resize();
   cloud.updateMatrixWorld(true);
   camera.updateMatrixWorld(true);
+  const canvasRect = canvas.getBoundingClientRect();
+  const pointerX = Number.isFinite(event.clientX) ? event.clientX - canvasRect.left : event.offsetX;
+  const pointerY = Number.isFinite(event.clientY) ? event.clientY - canvasRect.top : event.offsetY;
   const { positions } = currentCloud;
   const projected = new THREE.Vector3();
   let nearestIndex = -1, nearestDistance = Infinity;
   for (let i = 0; i < positions.length; i += 3) {
     projected.fromArray(positions, i).applyQuaternion(cloud.quaternion).add(cloud.position).project(camera);
     if (projected.z < -1 || projected.z > 1) continue;
-    const dx = (projected.x + 1) * 0.5 * canvas.clientWidth - event.offsetX;
-    const dy = (1 - projected.y) * 0.5 * canvas.clientHeight - event.offsetY;
+    const dx = (projected.x + 1) * 0.5 * canvas.clientWidth - pointerX;
+    const dy = (1 - projected.y) * 0.5 * canvas.clientHeight - pointerY;
     const distance = dx * dx + dy * dy;
     if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
   }
@@ -1135,7 +1132,7 @@ function focusPointAt(event) {
   focusPointLocal = new THREE.Vector3().fromArray(positions, nearestIndex);
   updateFocusedPivot();
   stage.dataset.focused = 'true';
-  document.querySelector('#viewHint').textContent = 'Focused point · click another point to refocus · drag to orbit';
+  document.querySelector('#viewHint').textContent = 'Focused point · click or scroll over another point to refocus';
 }
 canvas.addEventListener('pointerup', event => {
   if (!drag) return;
@@ -1167,6 +1164,7 @@ canvas.addEventListener('keydown', event => {
 canvas.addEventListener('wheel', event => {
   if (!currentCloud) return;
   event.preventDefault();
+  focusPointAt(event);
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
   zoomView(Math.exp(clamp(event.deltaY * unit * 0.001, -0.35, 0.35)));
 }, { passive: false });
