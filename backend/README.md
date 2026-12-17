@@ -59,6 +59,8 @@ The generated `confidence` field is a relative local-density support proxy. It h
 | Balanced | 1280 px | Up to 7 | Geometric consistency enabled; 3 PatchMatch iterations |
 | High detail | 2400 px | Up to 12 | 8 PatchMatch iterations, 7 px window, geometric consistency |
 
+When `TRUVUE_DENSE_IMAGE_SIZE` is set, it overrides the dense image cap for Balanced and High detail. The presentation notebook uses this to let the presenter choose a resolution that fits the active GPU. Quick preview stays at 960 px.
+
 The image cap preserves aspect ratio and does not upscale smaller photos. Source views depend on the cameras that register and overlap. High detail needs more GPU memory and time; if the T4 runs out of memory, use Balanced. High detail settings trade speed for denser depth estimates and can still produce gaps where photos lack overlap or texture. Clients that omit the optional `profile` field retain the engine's previous settings.
 
 ### Compare modes on the same photos

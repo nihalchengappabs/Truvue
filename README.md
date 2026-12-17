@@ -4,7 +4,7 @@ TruVue is a prototype for reconstructing and reviewing vehicles and incident sce
 
 ## Run the presentation
 
-**Presenter:** Open `..\TruVue Project Files\Notebooks\TruVue-Presentation.ipynb` in Colab, select a GPU runtime, and run the setup and presentation cells. Once the notebook prints **Open TruVue**, share the full link with your testers and leave the presentation cell running.
+**Presenter:** Open `..\TruVue Project Files\Notebooks\TruVue-Presentation.ipynb` in Colab, select a GPU runtime, and run the setup and presentation cells. Use the 1600 px cap for the expo; choose 2000 px only if you have time to wait and the GPU has enough memory. Once the notebook prints **Open TruVue**, share the full link with your testers and leave the presentation cell running.
 
 **Guest:** Open the link, add overlapping photos, select a reconstruction mode, and click **Reconstruct from photos**. The result opens in the viewer when processing finishes. Guests use the link directly, without a Colab login, engine URL, or session key. The link works while the presenter’s GPU runtime and tunnel are active. Anyone with the full link can submit a demo job, so use non-sensitive test captures.
 
@@ -42,7 +42,7 @@ Imported results include a summary of displayed points across lower, middle, and
 ## Review and save a scene
 
 - Switch between **Photo colors**, **Reliability**, and **Neutral** while keeping the current angle and zoom. Photo colors are available for PLY files with RGB values.
-- Drag to rotate and scroll to zoom. With the viewport focused, use the arrow keys to rotate and plus or minus to zoom. **Expand viewer** gives the reconstruction the full window. **Fit scene** frames the displayed cloud at your current angle. **Flip upright** rotates the view 180°.
+- Click a point, or scroll over it, to move the orbit focus there. Drag to rotate around that focus; scroll zooms toward the pointer. The arrow keys rotate and plus or minus zoom when the viewport is focused. **Expand viewer** gives the reconstruction the full window. **Fit scene** frames the displayed cloud at your current angle. New engine results are automatically oriented upright from registered camera poses when possible.
 - **Save 3D result** downloads the original loaded PLY or JSON, including any RGB and reliability data in that file. Import it later to review the scene without a GPU session.
 - Open **Reliability breakdown** to isolate the lower, middle, or higher band while keeping your camera angle. The filter changes the view only.
 - **Download report** saves a JSON summary with full cloud band totals and records which band is visible. Results generated in the current session also include the mode, engine processing time, and registered photo count when supplied by the engine.
@@ -54,4 +54,5 @@ The color map ranks the supplied confidence scores or error values. Error values
 - The signed-in preview reconstructed a teddy bear from 25 of 25 photos and opened a 102,866-point result in TruVue. The public endpoint independently returned a 21,819-point PLY from six photos without credentials. The public browser test reached the viewer, with the upload-to-render check still pending.
 - These runs preceded the three selectable modes. Compare them on the same photos and GPU before drawing conclusions about speed, coverage, or accuracy.
 - Meadow reference-scan evaluation files and repeat instructions are stored in `..\TruVue Project Files\Documents\Meadow evaluation\meadow`. Missing views can leave holes, and the point cloud can include surrounding objects and surfaces.
-- The current demo uses a temporary GPU runtime and tunnel. A persistent GPU deployment is planned.
+- The current guest link uses a temporary GPU runtime and tunnel. It works from another device without a Colab login or API key while the presenter keeps the runtime online. A permanent GitHub link that reconstructs without a presenter session requires a separately hosted GPU service; GitHub Pages alone cannot run COLMAP.
+- Dense image resolution is capped by the Colab notebook setting for Balanced and High detail. Quick preview remains capped at 960 px. Higher resolution can preserve more detail but increases processing time and GPU memory use; unseen surfaces and missing photo overlap still produce gaps.

@@ -50,6 +50,10 @@ def prepare_dense_images(pycolmap, dense, model_dir, images, profile):
         "balanced": (1280, 7),
         "detail": (2400, 12),
     }[profile]
+    # The presentation notebook can set a device-appropriate cap. Respect it
+    # for the quality profiles while keeping Quick preview intentionally small.
+    if profile in {"balanced", "detail"} and DENSE_IMAGE_SIZE:
+        size = DENSE_IMAGE_SIZE
     options = pycolmap.UndistortCameraOptions()
     options.max_image_size = size
     return pycolmap.undistort_images(
