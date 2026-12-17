@@ -9,7 +9,7 @@ a visualization aid, not a calibrated estimate of geometric accuracy.
 from __future__ import annotations
 
 import os
-import re
+import hashlib
 import shutil
 import subprocess
 import threading
@@ -17,7 +17,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Literal
-import hashlib
+import re
 
 import numpy as np
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
@@ -35,7 +35,6 @@ MAX_FUSED_POINTS = int(os.environ.get("TRUVUE_MAX_FUSED_POINTS", "2000000"))
 MAX_CHUNK_BYTES = 8 * 1024**2
 MAX_IMAGE_BYTES = 150 * 1024**2
 JOB_TTL_SECONDS = int(os.environ.get("TRUVUE_JOB_TTL_SECONDS", str(6 * 60 * 60)))
-MIN_IMAGE_DIMENSION = 64
 API_KEY = os.environ.get("TRUVUE_API_KEY", "")
 DENSE_IMAGE_SIZE = int(os.environ.get("TRUVUE_DENSE_IMAGE_SIZE", "0"))
 ALLOWED = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
@@ -48,7 +47,7 @@ def prepare_dense_images(pycolmap, dense, model_dir, images, profile):
         None: (DENSE_IMAGE_SIZE, 5),
         "quick": (960, 5),
         "balanced": (1280, 7),
-        "detail": (2000, 9),
+        "detail": (2400, 12),
     }[profile]
     options = pycolmap.UndistortCameraOptions()
     options.max_image_size = size
@@ -66,6 +65,13 @@ def build_depth_maps(pycolmap, dense, profile):
     elif profile == "balanced":
         options = pycolmap.PatchMatchOptions()
         options.num_iterations = 3
+        pycolmap.patch_match_stereo(dense, options=options)
+    elif profile == "detail":
+        options = pycolmap.PatchMatchOptions()
+        options.max_image_size = 2400
+        options.num_iterations = 8
+        options.window_radius = 7
+        options.geom_consistency = True
         pycolmap.patch_match_stereo(dense, options=options)
     else:
         pycolmap.patch_match_stereo(dense)
@@ -140,7 +146,7 @@ def expire_abandoned_uploads(now: float | None = None) -> int:
 
 
 def validate_uploaded_images(job: dict[str, Any]) -> None:
-    """Check decoded image content and reject identical captures before COLMAP."""
+    """Reject obviously invalid file types and byte-identical captures before COLMAP."""
     fingerprints: dict[str, str] = {}
     invalid: list[str] = []
     for record in job["files"]:

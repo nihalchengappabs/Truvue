@@ -23,9 +23,9 @@ The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is
 
 | Mode | Use it for | Dense settings |
 | --- | --- | --- |
-| **Quick preview** | Checking whether your photos cover the scene | 960 px cap, up to five neighboring views, one stereo pass |
-| **Balanced** (default) | General reconstruction | 1280 px cap, up to seven neighboring views, two stereo passes with three iterations each |
-| **High detail** | Reviewing a well-covered scene from sharp photos | 2000 px cap, up to nine neighboring views, two stereo passes |
+| **Quick preview** | Checking framing and camera coverage quickly | 960 px cap, up to five neighboring views, photometric depth estimation |
+| **Balanced** (default) | General reconstruction | 1280 px cap, up to seven neighboring views, three PatchMatch iterations |
+| **High detail** | Recovering more fine surface detail from sharp, overlapping photos | 2400 px cap, up to twelve neighboring views, eight PatchMatch iterations, larger matching window |
 
 The current engine accepts 3–60 JPG, PNG, WEBP, or TIFF images, with a maximum of 150 MB per photo and 2 GB per set under the default limits. For an object, keep it still and move around it in small steps with the same camera. Cover the front, sides, rear, and upper surfaces with overlap. See the [engine guide](backend/README.md#reconstruction-modes) for the comparison procedure.
 

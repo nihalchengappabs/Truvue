@@ -55,11 +55,11 @@ The generated `confidence` field is a relative local-density support proxy. It h
 
 | Mode | Dense image cap | Neighboring source views | Depth maps |
 | --- | ---: | ---: | --- |
-| Quick preview | 960 px | Up to 5 | One filtered photometric pass |
-| Balanced | 1280 px | Up to 5 | Photometric and geometric passes |
-| High detail | 2000 px | Up to 9 | Photometric and geometric passes |
+| Quick preview | 960 px | Up to 5 | Photometric depth maps with filtering |
+| Balanced | 1280 px | Up to 7 | Geometric consistency enabled; 3 PatchMatch iterations |
+| High detail | 2400 px | Up to 12 | 8 PatchMatch iterations, 7 px window, geometric consistency |
 
-The image cap preserves aspect ratio and does not upscale smaller photos. Source views depend on the cameras that register and overlap. Use Quick preview to check framing and coverage and High detail for the final result when the input photos have enough detail. Clients that omit the optional `profile` field retain the engine's previous settings.
+The image cap preserves aspect ratio and does not upscale smaller photos. Source views depend on the cameras that register and overlap. High detail needs more GPU memory and time; if the T4 runs out of memory, use Balanced. High detail settings trade speed for denser depth estimates and can still produce gaps where photos lack overlap or texture. Clients that omit the optional `profile` field retain the engine's previous settings.
 
 ### Compare modes on the same photos
 

@@ -851,7 +851,15 @@ async function finishReconstruction(job, headers) {
     totalImages: status.totalImages,
   };
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.';
-  engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${status.registeredImages}/${status.totalImages} images registered.`;
+  const registered = Number(status.registeredImages) || 0;
+  const total = Number(status.totalImages) || 0;
+  const registrationRate = total ? registered / total : 0;
+  const coverageNote = registrationRate < 0.7
+    ? ' Low camera coverage may leave missing surfaces; add more overlapping views for a stronger result.'
+    : registrationRate < 0.9
+      ? ' Some views were not used; inspect the cloud for missing surfaces.'
+      : '';
+  engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${registered}/${total} photos registered.${coverageNote}`;
   engineStatus.dataset.outcome = 'success';
   // Keep the job in session storage so a refresh can reopen a finished result.
   activeJob = null;
