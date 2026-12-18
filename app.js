@@ -41,6 +41,7 @@ let meshObject = null;
 let currentCloud = null;
 let drag = null;
 let focusPointLocal = null;
+let sceneFlipped = false;
 const initialCloudRotation = new THREE.Euler(0, 0, 0);
 let toastTimer;
 let reconstructionRunning = false;
@@ -304,6 +305,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
   const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
   camera.up.set(0, 1, 0);
   focusPointLocal = null;
+  sceneFlipped = false;
   cloud.position.set(0, 0, 0);
   stage.dataset.focused = 'false';
   document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
@@ -1052,6 +1054,10 @@ function syncModes() {
     button.setAttribute('aria-pressed', String(mode === colorMode));
   }
   document.querySelector('#resetView').disabled = !currentCloud;
+  const flipButton = document.querySelector('#flipScene');
+  flipButton.disabled = !currentCloud;
+  flipButton.classList.toggle('selected', sceneFlipped);
+  flipButton.setAttribute('aria-pressed', String(sceneFlipped));
   for (const id of ['rotateLeft', 'rotateRight', 'rotateUp', 'rotateDown', 'zoomIn', 'zoomOut', 'resetOrientation']) {
     document.getElementById(id).disabled = !currentCloud;
   }
@@ -1100,12 +1106,21 @@ document.querySelector('#zoomIn').addEventListener('click', () => zoomView(0.85)
 document.querySelector('#zoomOut').addEventListener('click', () => zoomView(1.18));
 document.querySelector('#resetOrientation').addEventListener('click', () => {
   focusPointLocal = null;
+  sceneFlipped = false;
   cloud.position.set(0, 0, 0);
   cloud.rotation.copy(initialCloudRotation);
   camera.up.set(0, 1, 0);
   stage.dataset.focused = 'false';
   document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
   fitScene();
+});
+document.querySelector('#flipScene').addEventListener('click', event => {
+  if (!currentCloud) return;
+  sceneFlipped = !sceneFlipped;
+  cloud.rotateZ(Math.PI);
+  updateFocusedPivot();
+  event.currentTarget.classList.toggle('selected', sceneFlipped);
+  event.currentTarget.setAttribute('aria-pressed', String(sceneFlipped));
 });
 syncModes();
 function downloadSceneReport() {
