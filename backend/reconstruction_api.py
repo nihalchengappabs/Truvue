@@ -32,7 +32,7 @@ from scipy.spatial import cKDTree
 WORK_ROOT = Path(os.environ.get("TRUVUE_WORK_ROOT", "/content/truvue-jobs"))
 MAX_IMAGES = int(os.environ.get("TRUVUE_MAX_IMAGES", "60"))
 MAX_TOTAL_BYTES = int(os.environ.get("TRUVUE_MAX_UPLOAD_BYTES", str(2 * 1024**3)))
-MAX_FUSED_POINTS = int(os.environ.get("TRUVUE_MAX_FUSED_POINTS", "2000000"))
+MAX_FUSED_POINTS = int(os.environ.get("TRUVUE_MAX_FUSED_POINTS", "4000000"))
 MAX_CHUNK_BYTES = 8 * 1024**2
 MAX_IMAGE_BYTES = 150 * 1024**2
 JOB_TTL_SECONDS = int(os.environ.get("TRUVUE_JOB_TTL_SECONDS", str(6 * 60 * 60)))
@@ -167,6 +167,12 @@ def orient_cloud_y_up(ply_path: Path, images_bin: Path) -> bool:
     aligned_xyz = xyz @ rotation.T
     for index, axis_name in enumerate(("x", "y", "z")):
         vertices[axis_name] = aligned_xyz[:, index]
+    normal_names = ("nx", "ny", "nz")
+    if all(name in names and vertices.dtype.fields[name][0].kind == "f" for name in normal_names):
+        normals = np.column_stack([vertices[name] for name in normal_names]).astype(np.float64)
+        aligned_normals = normals @ rotation.T
+        for index, name in enumerate(normal_names):
+            vertices[name] = aligned_normals[:, index]
     elements = [PlyElement.describe(vertices, "vertex")]
     for element in ply.elements:
         if element.name != "vertex":
@@ -325,6 +331,56 @@ def add_relative_support(input_ply: Path, output_ply: Path, job_id: str) -> tupl
     return count, int(np.count_nonzero(finite))
 
 
+def fuse_dense_maps(pycolmap, fused: Path, dense: Path, profile: str | None) -> None:
+    """Keep more useful depth samples in quality modes without disabling filtering."""
+    options = pycolmap.StereoFusionOptions()
+    options.min_num_pixels = {"quick": 5, "balanced": 4, "detail": 3}.get(profile, 4)
+    input_type = "photometric" if profile == "quick" else "geometric"
+    pycolmap.stereo_fusion(
+        fused, dense, input_type=input_type, output_type="ply", options=options
+    )
+
+
+def add_mesh_support(mesh_path: Path, points_path: Path) -> int:
+    """Copy nearest point support scores onto Poisson mesh vertices for display."""
+    points = PlyData.read(str(points_path))["vertex"].data
+    mesh = PlyData.read(str(mesh_path))
+    vertices = mesh["vertex"].data
+    names = vertices.dtype.names or ()
+    if not all(axis in names for axis in ("x", "y", "z")):
+        raise RuntimeError("The generated surface mesh does not contain XYZ vertices.")
+    if "confidence" not in (points.dtype.names or ()):
+        return len(vertices)
+    source_xyz = np.column_stack([points[axis] for axis in ("x", "y", "z")]).astype(np.float32)
+    mesh_xyz = np.column_stack([vertices[axis] for axis in ("x", "y", "z")]).astype(np.float32)
+    _, nearest = cKDTree(source_xyz).query(mesh_xyz, k=1, workers=-1)
+    confidence = points["confidence"][nearest]
+    if "confidence" in names:
+        vertices = vertices.copy()
+    else:
+        vertices = np.empty(len(vertices), dtype=np.dtype(list(vertices.dtype.descr) + [("confidence", "<f4")]))
+        for field in names:
+            vertices[field] = mesh["vertex"].data[field]
+    vertices["confidence"] = confidence
+    elements = [PlyElement.describe(vertices, "vertex")]
+    for element in mesh.elements:
+        if element.name != "vertex":
+            elements.append(element)
+    PlyData(elements, text=mesh.text, byte_order=mesh.byte_order, comments=mesh.comments, obj_info=mesh.obj_info).write(str(mesh_path))
+    return len(vertices)
+
+
+def build_surface_mesh(pycolmap, points_path: Path, mesh_path: Path, profile: str | None) -> int:
+    """Generate a separate, explicitly inferred Poisson surface mesh."""
+    options = pycolmap.PoissonMeshingOptions()
+    options.depth = {"quick": 9, "balanced": 10, "detail": 11}.get(profile, 10)
+    options.color = True
+    pycolmap.poisson_meshing(points_path, mesh_path, options=options)
+    if not mesh_path.is_file() or mesh_path.stat().st_size == 0:
+        raise RuntimeError("COLMAP did not produce a surface mesh file.")
+    return add_mesh_support(mesh_path, points_path)
+
+
 def process_job(job_id: str) -> None:
     with PROCESS_LOCK:
         _process_job(job_id)
@@ -367,8 +423,7 @@ def _process_job(job_id: str) -> None:
         run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.38, lambda: prepare_dense_images(pycolmap, dense, model_dir, images, profile))
         run_stage(job_id, "dense", "Building per-view depth maps with CUDA PatchMatch stereo…", 0.48, lambda: build_depth_maps(pycolmap, dense, profile))
         fused = dense / "fused.ply"
-        input_type = "photometric" if profile == "quick" else "geometric"
-        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: pycolmap.stereo_fusion(fused, dense, input_type=input_type, output_type="ply"))
+        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: fuse_dense_maps(pycolmap, fused, dense, profile))
         upright = orient_cloud_y_up(fused, model_dir / "images.bin")
         update(
             job_id,
@@ -379,7 +434,17 @@ def _process_job(job_id: str) -> None:
         )
         output = root / "truvue_dense_confidence.ply"
         count, _ = add_relative_support(fused, output, job_id)
-        update(job_id, state="completed", stage="completed", detail="Dense reconstruction is ready.", progress=1.0, pointCount=count, resultPath=str(output), scoreType="relative local support", processingSeconds=round(time.monotonic() - started, 1))
+        mesh_path = root / "truvue_surface_mesh.ply"
+        mesh_count = 0
+        mesh_error = ""
+        try:
+            run_stage(job_id, "mesh", "Building an optional surface from the dense points…", 0.92, lambda: build_surface_mesh(pycolmap, output, mesh_path, profile))
+            mesh_count = len(PlyData.read(str(mesh_path))["vertex"].data)
+        except Exception as error:
+            mesh_error = str(error)
+            mesh_path = None
+        detail = "Dense points and inferred surface mesh are ready." if mesh_path else "Dense point cloud is ready; surface mesh could not be generated."
+        update(job_id, state="completed", stage="completed", detail=detail, progress=1.0, pointCount=count, resultPath=str(output), meshAvailable=bool(mesh_path), meshPath=str(mesh_path) if mesh_path else None, meshPointCount=mesh_count, meshError=mesh_error, scoreType="relative local support", processingSeconds=round(time.monotonic() - started, 1))
     except Exception as error:
         update(job_id, state="failed", stage="failed", detail=str(error), progress=1.0)
 
@@ -506,7 +571,7 @@ def get_job(job_id: str, _: None = Depends(require_api_key)) -> dict[str, Any]:
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(404, "Reconstruction job not found.")
-    return {key: value for key, value in job.items() if key not in {"workDir", "files", "resultPath", "totalUploadBytes", "uploadedBytes"}}
+    return {key: value for key, value in job.items() if key not in {"workDir", "files", "resultPath", "meshPath", "totalUploadBytes", "uploadedBytes"}}
 
 
 @app.get("/jobs/{job_id}/result")
@@ -520,12 +585,25 @@ def get_result(job_id: str, _: None = Depends(require_api_key)) -> FileResponse:
     return FileResponse(job["resultPath"], media_type="application/octet-stream", filename="truvue_dense_confidence.ply")
 
 
+@app.get("/jobs/{job_id}/mesh")
+def get_surface_mesh(job_id: str, _: None = Depends(require_api_key)) -> FileResponse:
+    cleanup_expired_jobs()
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(404, "Reconstruction job not found.")
+    if job.get("state") != "completed":
+        raise HTTPException(409, "The surface mesh is not ready yet.")
+    if not job.get("meshAvailable") or not job.get("meshPath"):
+        raise HTTPException(404, job.get("meshError") or "A surface mesh was not generated for this result.")
+    return FileResponse(job["meshPath"], media_type="application/octet-stream", filename="truvue_surface_mesh.ply")
+
+
 @app.get("/jobs/{job_id}/preview")
 def preview_job(job_id: str, _: None = Depends(require_api_key)) -> dict[str, Any]:
     job = JOBS.get(job_id)
     if not job:
         raise HTTPException(404, "Reconstruction job not found.")
-    return {"registeredImages": job.get("registeredImages", 0), "totalImages": job.get("totalImages", len(job.get("files", []))), "pointCount": job.get("pointCount", 0), "scoreType": "relative local support", "disclaimer": "Local density is a relative support proxy, not calibrated geometric accuracy."}
+    return {"registeredImages": job.get("registeredImages", 0), "totalImages": job.get("totalImages", len(job.get("files", []))), "pointCount": job.get("pointCount", 0), "meshAvailable": job.get("meshAvailable", False), "meshPointCount": job.get("meshPointCount", 0), "scoreType": "relative local support", "disclaimer": "Local density is a relative support proxy, not calibrated geometric accuracy."}
 
 
 if __name__ == "__main__":

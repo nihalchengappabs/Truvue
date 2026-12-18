@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=viewer-pivot-3" />
+  <link rel="stylesheet" href="style.css?v=surface-density-1" />
 </head>
 <body>
   <div class="app-shell">
@@ -46,7 +46,7 @@
             <div class="focus-reticle" id="focusReticle" aria-hidden="true"><span></span></div>
             <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span></span></div>
           </div>
-          <div class="viewer-footer"><label class="size-control">Point size <input id="pointSize" type="range" min="0.5" max="2.5" step="0.1" value="1" disabled /></label><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
+          <div class="viewer-footer"><label class="size-control">Point size <input id="pointSize" type="range" min="0.5" max="2.5" step="0.1" value="1" disabled /></label><label class="geometry-control">Display <select id="geometryMode" disabled><option value="points">Original points</option><option value="surface">Surface mesh · inferred</option></select></label><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
           <details class="quality-summary"><summary>Reliability breakdown</summary>
             <label class="filter-control">Show points
               <select id="bandFilter" disabled>
@@ -63,7 +63,7 @@
             </div>
             <p id="qualityNote">Import a result with per-point confidence or error values to see its distribution.</p>
           </details>
-          <div class="result-controls" id="exports"><div class="result-file" id="resultFile"><span class="result-file-icon">◇</span><span id="resultFileText">No output file loaded</span></div><div class="result-actions"><button class="text-button" id="clearResult" disabled>Clear result</button><button class="import-button report-button" id="downloadCloud" disabled>↓ Save 3D result</button><button class="import-button report-button" id="downloadReport" disabled>↓ Download report</button><button class="import-button" id="importResult">↑ Import 3D result</button><input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden /></div></div>
+          <div class="result-controls" id="exports"><div class="result-file" id="resultFile"><span class="result-file-icon">◇</span><span id="resultFileText">No output file loaded</span></div><div class="result-actions"><button class="text-button" id="clearResult" disabled>Clear result</button><button class="import-button report-button" id="downloadCloud" disabled>↓ Save 3D result</button><button class="import-button report-button" id="downloadMesh" disabled>↓ Save surface mesh</button><button class="import-button report-button" id="downloadReport" disabled>↓ Download report</button><button class="import-button" id="importResult">↑ Import 3D result</button><input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden /></div></div>
         </article>
 
         <aside class="right-column">
@@ -115,6 +115,7 @@
           <li data-stage="sparse">Find camera poses</li>
           <li data-stage="dense">Build point cloud</li>
           <li data-stage="scoring">Score point support</li>
+          <li data-stage="mesh">Build optional surface mesh</li>
           <li data-stage="result">Open result</li>
         </ol>
         <progress id="uploadProgress" aria-label="Photo upload progress" max="1" value="0" hidden></progress>
@@ -128,6 +129,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=viewer-pivot-4"></script>
+  <script type="module" src="app.js?v=surface-density-1"></script>
 </body>
 </html>

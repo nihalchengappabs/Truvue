@@ -61,6 +61,10 @@ The generated `confidence` field is a relative local-density support proxy. It h
 
 When `TRUVUE_DENSE_IMAGE_SIZE` is set, it overrides the dense image cap for Balanced and High detail. The presentation notebook uses this to let the presenter choose a resolution that fits the active GPU. Quick preview stays at 960 px.
 
+The fusion stage keeps points supported by at least 5 depth-map pixels in Quick preview, 4 in Balanced, and 3 in High detail. Lower support thresholds can retain more surface samples, with a corresponding increase in weakly supported/noisy points. The geometric consistency and PatchMatch filtering remain enabled. The engine permits up to 4 million fused points by default; the browser renders up to 500,000 at once and the saved point-cloud PLY retains the full result.
+
+After the original scored point cloud is written, the engine also tries COLMAP Poisson meshing at depth 9/10/11 for Quick/Balanced/High detail. A successful mesh is returned as a separate PLY. Mesh generation failure does not discard the original point cloud. The mesh is an inferred surface and can bridge unsupported gaps; use the original PLY for coverage and measurements.
+
 The image cap preserves aspect ratio and does not upscale smaller photos. Source views depend on the cameras that register and overlap. High detail needs more GPU memory and time; if the T4 runs out of memory, use Balanced. High detail settings trade speed for denser depth estimates and can still produce gaps where photos lack overlap or texture. Clients that omit the optional `profile` field retain the engine's previous settings.
 
 ### Compare modes on the same photos

@@ -130,6 +130,8 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 .viewer-footer { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 10px 16px; padding-block: 12px; }
 .size-control { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); }
 .size-control input { width: 90px; accent-color: var(--accent); }
+.geometry-control { display: flex; align-items: center; gap: 8px; font-size: .85rem; color: var(--muted); }
+.geometry-control select { padding: 5px 9px; border-radius: 8px; font-size: .85rem; }
 .legend { width: 140px; }
 .gradient-bar { height: 6px; border-radius: 6px; background: linear-gradient(90deg, #e96d60, #efbc73, #77ce9c); }
 .legend-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: .75rem; }

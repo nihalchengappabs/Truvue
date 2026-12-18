@@ -43,16 +43,21 @@ Imported results include a summary of displayed points across lower, middle, and
 
 - Switch between **Photo colors**, **Reliability**, and **Neutral** while keeping the current angle and zoom. Photo colors are available for PLY files with RGB values.
 - Click a point, or scroll over it, to move the orbit focus there. Drag to rotate around that focus; scroll zooms toward the pointer. The arrow keys rotate and plus or minus zoom when the viewport is focused. **Expand viewer** gives the reconstruction the full window. **Fit scene** frames the displayed cloud at your current angle. New engine results are automatically oriented upright from registered camera poses when possible.
+- Use **Display** to switch between the original reconstructed points and an optional inferred surface mesh. The mesh can make shape easier to read and can bridge unsupported gaps, so the original points remain the geometry to inspect for photo-supported coverage. Save the two files separately.
 - **Save 3D result** downloads the original loaded PLY or JSON, including any RGB and reliability data in that file. Import it later to review the scene without a GPU session.
 - Open **Reliability breakdown** to isolate the lower, middle, or higher band while keeping your camera angle. The filter changes the view only.
-- **Download report** saves a JSON summary with full cloud band totals and records which band is visible. Results generated in the current session also include the mode, engine processing time, and registered photo count when supplied by the engine.
+- **Download report** saves a JSON summary of the points loaded in the viewer, records which band and representation are visible, and includes a warning when the inferred surface view is active. Results generated in the current session also include the mode, engine processing time, and registered photo count when supplied by the engine.
+
+The viewer renders up to 500,000 points for responsiveness. When an engine result is larger, it keeps a sample for display; **Save 3D result** still downloads the full point-cloud file.
 
 The color map ranks the supplied confidence scores or error values. Error values are scaled relative to the imported file's 95th percentile. The display is not a calibrated probability or a guarantee of real-world accuracy.
 
 ## Validation and limits
 
-- The signed-in preview reconstructed a teddy bear from 25 of 25 photos and opened a 102,866-point result in TruVue. The public endpoint independently returned a 21,819-point PLY from six photos without credentials. The public browser test reached the viewer, with the upload-to-render check still pending.
+- Earlier tests reconstructed a teddy bear from 25 photos and returned dense PLY results. The presentation link is confirmed working by the user; the latest higher-density fusion and surface-mesh changes still need a new GPU run.
 - These runs preceded the three selectable modes. Compare them on the same photos and GPU before drawing conclusions about speed, coverage, or accuracy.
 - Meadow reference-scan evaluation files and repeat instructions are stored in `..\TruVue Project Files\Documents\Meadow evaluation\meadow`. Missing views can leave holes, and the point cloud can include surrounding objects and surfaces.
 - The current guest link uses a temporary GPU runtime and tunnel. It works from another device without a Colab login or API key while the presenter keeps the runtime online. A permanent GitHub link that reconstructs without a presenter session requires a separately hosted GPU service; GitHub Pages alone cannot run COLMAP.
 - Dense image resolution is capped by the Colab notebook setting for Balanced and High detail. Quick preview remains capped at 960 px. Higher resolution can preserve more detail but increases processing time and GPU memory use; unseen surfaces and missing photo overlap still produce gaps.
+- High detail accepts depth samples supported by three fused pixels instead of the default five; Balanced requires four and Quick preview keeps five. This can increase the point count while also admitting less-supported points. The viewer's relative support colors help locate them but are not calibrated accuracy values.
+- The separate Poisson surface mesh is a visual estimate from the point cloud, not additional observed measurements. It may close holes or extend across weakly supported areas; keep the original PLY for measurement and comparison.

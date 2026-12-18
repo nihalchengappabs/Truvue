@@ -29,12 +29,15 @@ const mediaInput = document.querySelector('#mediaInput');
 const resultInput = document.querySelector('#resultInput');
 const bandFilter = document.querySelector('#bandFilter');
 const pointSize = document.querySelector('#pointSize');
+const geometryMode = document.querySelector('#geometryMode');
 const dropzone = document.querySelector('#dropzone');
 const files = [];
 const MAX_FILE_BYTES = 150 * 1024 * 1024;
-const MAX_POINTS = 120_000;
+const MAX_POINTS = 500_000;
 let colorMode = 'reliability';
+let displayMode = 'points';
 let pointObject = null;
+let meshObject = null;
 let currentCloud = null;
 let drag = null;
 let focusPointLocal = null;
@@ -50,6 +53,10 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(0x000000, 0);
 const cloud = new THREE.Group();
 scene.add(cloud);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x405448, 1.65));
+const surfaceLight = new THREE.DirectionalLight(0xffffff, 1.8);
+surfaceLight.position.set(3, 5, 6);
+scene.add(surfaceLight);
 
 function resize() {
   const width = Math.max(stage.clientWidth, 1);
@@ -81,11 +88,18 @@ function reliabilityColor(value) {
 }
 
 function disposeCloud() {
-  if (!pointObject) return;
-  cloud.remove(pointObject);
-  pointObject.geometry.dispose();
-  pointObject.material.dispose();
-  pointObject = null;
+  if (pointObject) {
+    cloud.remove(pointObject);
+    pointObject.geometry.dispose();
+    pointObject.material.dispose();
+    pointObject = null;
+  }
+  if (meshObject) {
+    cloud.remove(meshObject);
+    meshObject.geometry.dispose();
+    meshObject.material.dispose();
+    meshObject = null;
+  }
 }
 
 function basePointSize(radius) {
@@ -133,6 +147,27 @@ function drawCloud() {
   });
   pointObject = new THREE.Points(geometry, material);
   cloud.add(pointObject);
+  if (currentCloud.meshGeometry) {
+    const surfaceGeometry = currentCloud.meshGeometry.clone();
+    const vertexCount = surfaceGeometry.getAttribute('position').count;
+    const surfaceColors = new Float32Array(vertexCount * 3);
+    if (colorMode === 'reliability' && currentCloud.meshScores) {
+      for (let i = 0; i < currentCloud.meshScores.length; i++) {
+        const color = reliabilityColor(currentCloud.meshScores[i]);
+        surfaceColors.set([color.r, color.g, color.b], i * 3);
+      }
+    } else if (colorMode === 'photo' && currentCloud.meshRgb) {
+      surfaceColors.set(currentCloud.meshRgb);
+    } else {
+      for (let i = 0; i < vertexCount; i++) surfaceColors.set([0.66, 0.77, 0.7], i * 3);
+    }
+    surfaceGeometry.setAttribute('color', new THREE.BufferAttribute(surfaceColors, 3));
+    if (!surfaceGeometry.getAttribute('normal')) surfaceGeometry.computeVertexNormals();
+    meshObject = new THREE.Mesh(surfaceGeometry, new THREE.MeshStandardMaterial({
+      vertexColors: true, side: THREE.DoubleSide, roughness: 0.92, metalness: 0,
+    }));
+    cloud.add(meshObject);
+  }
   applyBandFilter();
 }
 
@@ -142,13 +177,16 @@ function fitScene() {
   resize();
   const halfHeight = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const halfWidth = halfHeight * camera.aspect;
-  const xyz = currentCloud.positions;
+  const arrays = [currentCloud.positions];
+  if (currentCloud.meshGeometry) arrays.push(currentCloud.meshGeometry.getAttribute('position').array);
   const v = new THREE.Vector3();
   let distance = 0.5;
-  for (let i = 0; i < xyz.length; i += 3) {
-    v.fromArray(xyz, i).applyQuaternion(cloud.quaternion).add(cloud.position);
-    const clearance = Math.max(Math.abs(v.x) / halfWidth, Math.abs(v.y) / halfHeight);
-    distance = Math.max(distance, v.z + 1.1 * clearance + 0.1);
+  for (const xyz of arrays) {
+    for (let i = 0; i < xyz.length; i += 3) {
+      v.fromArray(xyz, i).applyQuaternion(cloud.quaternion).add(cloud.position);
+      const clearance = Math.max(Math.abs(v.x) / halfWidth, Math.abs(v.y) / halfHeight);
+      distance = Math.max(distance, v.z + 1.1 * clearance + 0.1);
+    }
   }
   camera.position.set(0, 0, distance);
   camera.lookAt(0, 0, 0);
@@ -176,7 +214,8 @@ function applyBandFilter() {
   } else {
     pointObject.geometry.setIndex(null);
   }
-  pointObject.visible = visibleCount > 0;
+  pointObject.visible = displayMode === 'points' && visibleCount > 0;
+  if (meshObject) meshObject.visible = displayMode === 'surface';
   document.querySelector('#mappedPoints').textContent = visibleCount.toLocaleString();
 }
 
@@ -229,6 +268,9 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
     throw new Error('The file does not contain valid XYZ point coordinates.');
   }
   const sourceCount = inputPositions.length / 3;
+  currentCloud?.meshGeometry?.dispose();
+  displayMode = 'points';
+  geometryMode.value = 'points';
   const stride = Math.max(1, Math.ceil(sourceCount / MAX_POINTS));
   const keptPositions = [];
   const keptRGB = rgb ? [] : null;
@@ -257,7 +299,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
     positions[i + 1] = (keptPositions[i + 1] - centerY) * scale;
     positions[i + 2] = (keptPositions[i + 2] - centerZ) * scale;
   }
-  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind };
+  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind, center: [centerX, centerY, centerZ], scale };
   // The benchmarked Meadow export has its up direction close to negative Y.
   const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
   camera.up.set(0, 1, 0);
@@ -469,10 +511,18 @@ async function loadResult(file) {
       const geometry = new PLYLoader().parse(buffer);
       const position = geometry.getAttribute('position');
       if (!position) throw new Error('The PLY file has no vertex coordinates.');
+      const includesSurface = Boolean(geometry.index?.count);
       const scalar = findPlyScore(geometry, buffer);
       const normalized = normalizeScores(scalar.values, scalar.kind);
       normalizePointData(position.array, normalized.scores, normalized.kind, 'file units', file.name.replace(/\.ply$/i, ''), geometry.getAttribute('color'));
       geometry.dispose();
+      if (includesSurface) {
+        await attachSurfaceMesh(file);
+        displayMode = 'surface';
+        geometryMode.value = 'surface';
+        syncModes();
+        applyBandFilter();
+      }
     } else throw new Error('Choose a .json Truvue result or .ply point cloud.');
     currentCloud.sourceFile = file;
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
@@ -490,6 +540,40 @@ async function loadResult(file) {
     overlay.classList.remove('show');
     resultInput.value = '';
   }
+}
+
+async function attachSurfaceMesh(file) {
+  if (!currentCloud) throw new Error('Load the original point cloud before the surface mesh.');
+  if (file.size > MAX_FILE_BYTES) throw new Error('The generated surface mesh is over the 150 MB viewer limit.');
+  const buffer = await file.arrayBuffer();
+  const geometry = new PLYLoader().parse(buffer);
+  const position = geometry.getAttribute('position');
+  if (!position || !geometry.index?.count) {
+    geometry.dispose();
+    throw new Error('The generated PLY has no triangle faces to display as a surface.');
+  }
+  const [centerX, centerY, centerZ] = currentCloud.center;
+  for (let i = 0; i < position.count; i++) {
+    position.setXYZ(i,
+      (position.getX(i) - centerX) * currentCloud.scale,
+      (position.getY(i) - centerY) * currentCloud.scale,
+      (position.getZ(i) - centerZ) * currentCloud.scale);
+  }
+  position.needsUpdate = true;
+  if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  const scalar = findPlyScore(geometry, buffer);
+  const normalized = normalizeScores(scalar.values, scalar.kind);
+  currentCloud.meshGeometry?.dispose();
+  currentCloud.meshGeometry = geometry;
+  currentCloud.meshScores = normalized.scores;
+  currentCloud.meshRgb = geometry.getAttribute('color')?.array ?? null;
+  currentCloud.meshFile = file;
+  geometryMode.value = 'points';
+  displayMode = 'points';
+  syncModes();
+  drawCloud();
+  document.querySelector('#downloadMesh').disabled = false;
 }
 
 function escapeHtml(value) {
@@ -835,6 +919,7 @@ async function finishReconstruction(job, headers) {
       sparse: 'Finding camera poses',
       dense: 'Building the dense point cloud',
       scoring: 'Scoring point support',
+      mesh: 'Building the optional surface mesh',
     };
     const description = status.detail || 'The GPU is processing the uploaded photos…';
     showProcessing(stageTitles[status.stage] || 'Waiting for the GPU', description,
@@ -853,13 +938,27 @@ async function finishReconstruction(job, headers) {
   const resultFile = new File([await result.blob()], 'truvue_dense_confidence.ply', { type: 'application/octet-stream' });
   await loadResult(resultFile);
   currentCloud.scoreKind = status.scoreType || 'relative local support';
+  let meshLoadNote = '';
+  if (status.meshAvailable) {
+    showProcessing('Loading surface mesh', 'Preparing the optional surface view…', 'result');
+    try {
+      const meshResponse = await fetch(jobUrl + '/mesh', { headers, signal: AbortSignal.timeout(60000) });
+      if (!meshResponse.ok) throw new Error(await responseError(meshResponse));
+      const meshFile = new File([await meshResponse.blob()], 'truvue_surface_mesh.ply', { type: 'application/octet-stream' });
+      await attachSurfaceMesh(meshFile);
+    } catch (error) {
+      meshLoadNote = ` The original point cloud loaded, but its optional surface mesh could not be opened: ${error.message}`;
+    }
+  } else if (status.meshError) {
+    meshLoadNote = ` Surface view is unavailable for this result: ${status.meshError}`;
+  }
   currentCloud.reconstruction = {
     mode: status.profile ?? null,
     processingSeconds: status.processingSeconds ?? null,
     registeredImages: status.registeredImages,
     totalImages: status.totalImages,
   };
-  document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.';
+  document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.' + meshLoadNote;
   const registered = Number(status.registeredImages) || 0;
   const total = Number(status.totalImages) || 0;
   const registrationRate = total ? registered / total : 0;
@@ -959,7 +1058,11 @@ function syncModes() {
   stage.dataset.mode = colorMode;
   stage.dataset.loaded = String(Boolean(currentCloud));
   stage.dataset.scored = String(Boolean(currentCloud?.scores));
-  pointSize.disabled = !currentCloud;
+  pointSize.disabled = !currentCloud || displayMode === 'surface';
+  geometryMode.disabled = !currentCloud?.meshGeometry;
+  geometryMode.value = displayMode;
+  bandFilter.disabled = !currentCloud?.scores || displayMode === 'surface';
+  document.querySelector('#downloadMesh').disabled = !currentCloud?.meshFile;
 }
 for (const mode of modes) {
   document.getElementById(mode + 'Mode').addEventListener('click', () => {
@@ -968,6 +1071,17 @@ for (const mode of modes) {
     drawCloud();
   });
 }
+geometryMode.addEventListener('change', () => {
+  displayMode = geometryMode.value === 'surface' && currentCloud?.meshGeometry ? 'surface' : 'points';
+  geometryMode.value = displayMode;
+  syncModes();
+  applyBandFilter();
+  document.querySelector('#stageNote').querySelector('span:last-child').textContent = displayMode === 'surface'
+    ? 'Inferred surface from the reconstructed points. It can bridge unsupported gaps; inspect the original points for measured coverage.'
+    : currentCloud?.scoreKind === 'relative local support'
+      ? 'Colors show relative local point-density support; this is not calibrated geometric accuracy.'
+      : 'Original reconstructed points. No surface has been filled between them.';
+});
 document.querySelector('#resetView').addEventListener('click', fitScene);
 const rotateStep = 0.16;
 function updateFocusedPivot() {
@@ -1018,13 +1132,15 @@ function downloadSceneReport() {
     reliabilityBands: bands,
     view: {
       colorMode,
+      representation: displayMode === 'surface' ? 'inferred surface mesh' : 'original points',
       reliabilityBand: ['lower', 'middle', 'higher'][bandFilter.value] ?? 'all',
       visiblePointCount: pointObject?.geometry.index?.count ?? pointCount,
     },
     stagedCaptureCount: files.length,
     notes: [
       'Reliability bands are relative rankings derived from the values supplied in the imported file, not calibrated probabilities.',
-      'Reliability band totals describe the full cloud loaded into the viewer. The view section records the active filter.',
+      'Reliability band totals describe the points loaded in the viewer; very large clouds may be sampled for smooth display. The original PLY remains available to save.',
+      ...(displayMode === 'surface' ? ['The surface mesh is inferred from the original points and may bridge areas without photo-supported measurements.'] : []),
     ],
   };
   const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
@@ -1049,12 +1165,24 @@ document.querySelector('#downloadCloud').addEventListener('click', () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
+document.querySelector('#downloadMesh').addEventListener('click', () => {
+  const file = currentCloud?.meshFile;
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file.name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 document.querySelector('#clearResult').addEventListener('click', () => {
   if (!activeJob) rememberJob(null);
   currentCloud = null;
   bandFilter.value = 'all';
   bandFilter.disabled = true;
   colorMode = "reliability";
+  displayMode = 'points';
+  geometryMode.value = 'points';
   syncModes();
   disposeCloud();
   document.querySelector('#emptyView').classList.remove('hidden');
@@ -1068,6 +1196,7 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   document.querySelector('#clearResult').disabled = true;
   document.querySelector('#downloadReport').disabled = true;
   document.querySelector('#downloadCloud').disabled = true;
+  document.querySelector('#downloadMesh').disabled = true;
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = '';
   drawCloud();
 });
