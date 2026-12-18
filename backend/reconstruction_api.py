@@ -193,6 +193,7 @@ app.add_middleware(
 )
 
 JOBS: dict[str, dict[str, Any]] = {}
+MASK_SESSIONS: dict[str, Any] = {}
 LOCK = threading.Lock()
 PROCESS_LOCK = threading.Lock()
 
@@ -227,11 +228,12 @@ def cleanup_expired_jobs(now: float | None = None) -> int:
     expired: list[dict[str, Any]] = []
     with LOCK:
         for job_id, job in list(JOBS.items()):
-            if job.get("state") in {"uploading", "queued", "running"}:
+            if job.get("state") in {"uploading", "masking", "queued", "running"}:
                 continue
             if job.get("updatedAt", job.get("createdAt", 0)) < cutoff:
                 expired.append(JOBS.pop(job_id))
     for job in expired:
+        MASK_SESSIONS.pop(job.get("id", ""), None)
         work_dir = job.get("workDir")
         if work_dir:
             shutil.rmtree(work_dir, ignore_errors=True)
@@ -323,8 +325,10 @@ def isolate_foreground_images(job: dict[str, Any]) -> tuple[Path, Any]:
         raise RuntimeError("AI object isolation is not installed in this engine. Restart it with backend requirements installed.") from error
     session = new_session("u2net")
     masks_dir = Path(job["workDir"]) / "masks"
+    automatic_masks_dir = Path(job["workDir"]) / "automatic_masks"
     image_paths = [Path(record["path"]) for record in job["files"]]
-    create_foreground_masks(image_paths, masks_dir, session)
+    create_foreground_masks(image_paths, automatic_masks_dir, session)
+    shutil.copytree(automatic_masks_dir, masks_dir, dirs_exist_ok=True)
     return masks_dir, session
 
 
@@ -461,9 +465,11 @@ def _process_job(job_id: str) -> None:
         validate_uploaded_images(job)
 
         masks_dir = None
-        segmentation_session = None
+        segmentation_session = MASK_SESSIONS.pop(job_id, None)
         if job.get("isolateForeground"):
-            masks_dir, segmentation_session = run_stage(job_id, "focus", "Separating the main object from background clutter with AI…", 0.04, lambda: isolate_foreground_images(job))
+            masks_dir = root / "masks"
+            if not masks_dir.is_dir() or not any(masks_dir.iterdir()):
+                raise RuntimeError("Approved foreground masks are missing. Retry the photo upload and AI review.")
         reader_options = pycolmap.ImageReaderOptions()
         if masks_dir is not None:
             reader_options.mask_path = str(masks_dir)
@@ -540,7 +546,7 @@ def create_job(spec: JobSpec, _: None = Depends(require_api_key)) -> dict[str, A
         raise HTTPException(400, "Select at least three overlapping photos.")
     if len(spec.images) > MAX_IMAGES:
         raise HTTPException(413, f"Select no more than {MAX_IMAGES} images per scene.")
-    if any(job.get("state") in {"uploading", "queued", "running"} for job in JOBS.values()):
+    if any(job.get("state") in {"uploading", "masking", "awaiting_mask_review", "queued", "running"} for job in JOBS.values()):
         raise HTTPException(409, "The GPU is already processing another scene. Wait for it to finish, then retry.")
     try:
         import pycolmap  # noqa: F401
@@ -613,14 +619,109 @@ async def upload_image(job_id: str, index: int, request: Request, offset: int = 
 @app.post("/jobs/{job_id}/start", status_code=202)
 def start_job(job_id: str, background: BackgroundTasks, _: None = Depends(require_api_key)) -> dict[str, Any]:
     job = JOBS.get(job_id)
-    if not job or job.get("state") != "uploading":
+    if not job or job.get("state") not in {"uploading", "awaiting_mask_review"}:
         raise HTTPException(404, "Image upload session not found or already started.")
     incomplete = [record["name"] for record in job["files"] if record["uploaded"] != record["size"]]
     if incomplete:
         raise HTTPException(409, f"Finish uploading all photos first ({len(incomplete)} remaining).")
+    if job.get("isolateForeground") and (job.get("state") != "awaiting_mask_review" or not job.get("masksApproved")):
+        raise HTTPException(409, "Review and approve the AI masks before reconstruction.")
     update(job_id, state="queued", stage="queued", detail="All photos received; waiting for the GPU…", progress=0.1)
     background.add_task(process_job, job_id)
     return {key: value for key, value in job.items() if key not in {"workDir", "files"}}
+
+
+@app.post("/jobs/{job_id}/prepare-masks", status_code=202)
+def prepare_job_masks(job_id: str, background: BackgroundTasks, _: None = Depends(require_api_key)) -> dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job or job.get("state") != "uploading" or not job.get("isolateForeground"):
+        raise HTTPException(404, "AI mask review is unavailable for this upload.")
+    incomplete = [record["name"] for record in job["files"] if record["uploaded"] != record["size"]]
+    if incomplete:
+        raise HTTPException(409, f"Finish uploading all photos first ({len(incomplete)} remaining).")
+    update(job_id, state="masking", stage="focus", detail="Generating AI foreground masks for review…", progress=0.12)
+
+    def prepare() -> None:
+        try:
+            validate_uploaded_images(job)
+            masks_dir, session = isolate_foreground_images(job)
+            MASK_SESSIONS[job_id] = session
+            update(job_id, state="awaiting_mask_review", stage="focus", detail="AI masks are ready. Review each photo and correct any missed areas.", progress=0.18, masksApproved=False, maskCount=len(list(masks_dir.glob("*.png"))))
+        except Exception as error:
+            update(job_id, state="failed", stage="failed", detail=str(error), progress=1.0)
+
+    background.add_task(prepare)
+    return {"id": job_id, "state": "masking", "stage": "focus"}
+
+
+def _review_job(job_id: str) -> dict[str, Any]:
+    job = JOBS.get(job_id)
+    if not job or job.get("state") != "awaiting_mask_review":
+        raise HTTPException(409, "AI masks are not ready for review.")
+    return job
+
+
+@app.get("/jobs/{job_id}/photos/{index}")
+def get_review_photo(job_id: str, index: int, _: None = Depends(require_api_key)) -> FileResponse:
+    job = _review_job(job_id)
+    if index < 0 or index >= len(job["files"]):
+        raise HTTPException(404, "Photo index not found.")
+    return FileResponse(job["files"][index]["path"])
+
+
+@app.get("/jobs/{job_id}/masks/{index}")
+def get_review_mask(job_id: str, index: int, automatic: bool = False, _: None = Depends(require_api_key)) -> FileResponse:
+    job = _review_job(job_id)
+    if index < 0 or index >= len(job["files"]):
+        raise HTTPException(404, "Photo index not found.")
+    root = Path(job["workDir"])
+    directory = root / ("automatic_masks" if automatic else "masks")
+    path = directory / f"{Path(job['files'][index]['path']).name}.png"
+    if not path.is_file():
+        raise HTTPException(404, "AI mask not found.")
+    return FileResponse(path, media_type="image/png")
+
+
+@app.put("/jobs/{job_id}/masks/{index}")
+async def save_review_mask(job_id: str, index: int, request: Request, _: None = Depends(require_api_key)) -> dict[str, bool]:
+    from PIL import Image
+    import io
+
+    job = _review_job(job_id)
+    if index < 0 or index >= len(job["files"]):
+        raise HTTPException(404, "Photo index not found.")
+    body = await request.body()
+    if not body or len(body) > MAX_IMAGE_BYTES:
+        raise HTTPException(413, "Edited mask is empty or too large.")
+    try:
+        with Image.open(io.BytesIO(body)) as uploaded:
+            if uploaded.format != "PNG":
+                raise ValueError("Mask must be a PNG image.")
+            mask = uploaded.convert("L").point(lambda value: 255 if value >= 128 else 0)
+        with Image.open(job["files"][index]["path"]) as photo:
+            source_ratio = photo.width / photo.height
+            mask_ratio = mask.width / mask.height
+            if abs(source_ratio - mask_ratio) > 0.002:
+                raise ValueError("Edited mask must have the same aspect ratio as the original photo.")
+            if mask.size != photo.size:
+                mask = mask.resize(photo.size, Image.Resampling.NEAREST)
+        destination = Path(job["workDir"]) / "masks" / f"{Path(job['files'][index]['path']).name}.png"
+        mask.save(destination, format="PNG", optimize=True)
+        mask.close()
+    except Exception as error:
+        raise HTTPException(400, f"Could not save this mask: {error}") from error
+    update(job_id, masksApproved=False)
+    return {"saved": True}
+
+
+@app.post("/jobs/{job_id}/approve-masks")
+def approve_review_masks(job_id: str, _: None = Depends(require_api_key)) -> dict[str, bool]:
+    job = _review_job(job_id)
+    masks = list((Path(job["workDir"]) / "masks").glob("*.png"))
+    if len(masks) != len(job["files"]):
+        raise HTTPException(409, "Some AI masks are missing. Reopen the review and try again.")
+    update(job_id, masksApproved=True, detail="AI masks reviewed and approved.")
+    return {"approved": True}
 
 
 @app.delete("/jobs/{job_id}")
@@ -628,9 +729,10 @@ def cancel_upload(job_id: str, _: None = Depends(require_api_key)) -> dict[str, 
     job = JOBS.get(job_id)
     if not job:
         return {"canceled": True}
-    if job.get("state") != "uploading":
-        raise HTTPException(409, "Only an unfinished photo upload can be canceled.")
+    if job.get("state") not in {"uploading", "masking", "awaiting_mask_review", "failed"}:
+        raise HTTPException(409, "This reconstruction has already started and cannot be canceled here.")
     update(job_id, state="canceled", stage="canceled", detail="Photo upload canceled.", progress=1.0)
+    MASK_SESSIONS.pop(job_id, None)
     shutil.rmtree(job["workDir"], ignore_errors=True)
     return {"canceled": True}
 

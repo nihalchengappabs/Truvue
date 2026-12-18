@@ -10,6 +10,9 @@ const processingDetail = document.querySelector('#processingDetail');
 const processingStages = document.querySelector('#processingStages');
 const stageItems = [...processingStages.children];
 const uploadProgress = document.querySelector('#uploadProgress');
+const sceneScale = document.querySelector('#sceneScale');
+const sceneScaleLabel = document.querySelector('#sceneScaleLabel');
+const sceneScaleLine = document.querySelector('#sceneScaleLine');
 
 function showProcessing(title, detail, stageName = null, uploadFraction = null) {
   if (processingTitle.textContent !== title) processingTitle.textContent = title;
@@ -45,6 +48,10 @@ let sceneFlipped = false;
 const initialCloudRotation = new THREE.Euler(0, 0, 0);
 let toastTimer;
 let reconstructionRunning = false;
+let previousResultVersion = null;
+let latestResultVersion = null;
+let calibratingScale = false;
+let calibrationPoints = [];
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
@@ -65,6 +72,7 @@ function resize() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  updateScaleBar();
 }
 
 window.addEventListener('resize', resize);
@@ -194,6 +202,40 @@ function fitScene() {
   camera.near = 0.01;
   camera.far = Math.max(100, distance + 10);
   camera.updateProjectionMatrix();
+  updateScaleBar();
+}
+
+function updateScaleBar() {
+  if (!sceneScale || !currentCloud || !canvas.clientHeight) {
+    if (sceneScale) sceneScale.hidden = true;
+    return;
+  }
+  cloud.updateMatrixWorld(true);
+  camera.updateMatrixWorld(true);
+  const origin = new THREE.Vector3().applyMatrix4(cloud.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+  const depth = Math.max(0.05, -origin.z);
+  const pixelsPerFileUnit = (currentCloud.scale * canvas.clientHeight)
+    / (2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+  if (!Number.isFinite(pixelsPerFileUnit) || pixelsPerFileUnit <= 0) {
+    sceneScale.hidden = true;
+    return;
+  }
+  const desired = 120 / pixelsPerFileUnit;
+  const power = 10 ** Math.floor(Math.log10(desired));
+  const candidates = [1, 2, 5, 10].map(value => value * power);
+  const value = candidates.reduce((best, candidate) =>
+    Math.abs(candidate * pixelsPerFileUnit - 120) < Math.abs(best * pixelsPerFileUnit - 120) ? candidate : best);
+  const width = clamp(value * pixelsPerFileUnit, 64, 180);
+  sceneScaleLine.style.width = `${width}px`;
+  const label = value >= 100 ? value.toFixed(0) : value >= 10 ? value.toFixed(1).replace(/\.0$/, '')
+    : value >= 1 ? value.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')
+    : value.toPrecision(2).replace(/0+$/, '').replace(/\.$/, '');
+  const units = currentCloud.scaleCalibration ? currentCloud.unit : 'units';
+  sceneScaleLabel.textContent = `${label} ${units}`;
+  document.querySelector('#sceneScaleNote').textContent = currentCloud.scaleCalibration
+    ? `Calibrated from ${currentCloud.scaleCalibration.length} ${currentCloud.scaleCalibration.unit} reference`
+    : 'Uncalibrated file coordinates';
+  sceneScale.hidden = false;
 }
 
 function reliabilityBand(score) {
@@ -268,6 +310,11 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
   if (!inputPositions || inputPositions.length < 3 || inputPositions.length % 3 !== 0) {
     throw new Error('The file does not contain valid XYZ point coordinates.');
   }
+  calibratingScale = false;
+  calibrationPoints = [];
+  const calibrationButton = document.querySelector('#calibrateScale');
+  calibrationButton?.classList.remove('selected');
+  calibrationButton?.setAttribute('aria-pressed', 'false');
   const sourceCount = inputPositions.length / 3;
   currentCloud?.meshGeometry?.dispose();
   displayMode = 'points';
@@ -300,7 +347,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
     positions[i + 1] = (keptPositions[i + 1] - centerY) * scale;
     positions[i + 2] = (keptPositions[i + 2] - centerZ) * scale;
   }
-  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, scoreKind, center: [centerX, centerY, centerZ], scale };
+  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, baseUnit: unit, scoreKind, center: [centerX, centerY, centerZ], scale, baseScale: scale, scaleCalibration: null };
   // The benchmarked Meadow export has its up direction close to negative Y.
   const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
   camera.up.set(0, 1, 0);
@@ -384,6 +431,34 @@ function fromTruvueJson(data, name) {
   if (rawScores && rawScores.length !== positions.length / 3) throw new Error('Coordinate and reliability counts do not match.');
   const normalized = normalizeScores(rawScores, scoreKind);
   normalizePointData(positions, normalized.scores, normalized.kind, unit, name);
+}
+
+function calibrationKey(file) {
+  if (!file || !currentCloud) return '';
+  return `truvue-scale-calibration:${file.name}:${file.size}:${currentCloud.positions.length}:${currentCloud.sourceIdentity || ''}`;
+}
+
+async function fingerprintFile(file) {
+  const head = new Uint8Array(await file.slice(0, 32768).arrayBuffer());
+  const tail = new Uint8Array(await file.slice(Math.max(0, file.size - 32768)).arrayBuffer());
+  let hash = 2166136261;
+  for (const bytes of [head, tail]) for (const byte of bytes) hash = Math.imul(hash ^ byte, 16777619);
+  return (hash >>> 0).toString(16);
+}
+
+function restoreScaleCalibration(file) {
+  const key = calibrationKey(file);
+  if (!key) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!(saved?.length > 0) || !(saved?.normalizedDistance > 0) || !saved.unit) return;
+    currentCloud.scale = saved.length / saved.normalizedDistance;
+    currentCloud.unit = saved.unit;
+    currentCloud.scaleCalibration = saved;
+    syncModes();
+    updateResultUI(currentCloud.name, currentCloud.positions.length / 3, currentCloud.unit, currentCloud.scoreKind);
+    updateScaleBar();
+  } catch { /* Ignore stale or unavailable browser storage. */ }
 }
 
 function readPlyScalar(buffer, candidates) {
@@ -527,6 +602,8 @@ async function loadResult(file) {
       }
     } else throw new Error('Choose a .json Truvue result or .ply point cloud.');
     currentCloud.sourceFile = file;
+    currentCloud.sourceIdentity = await fingerprintFile(file);
+    restoreScaleCalibration(file);
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
     if (!reconstructionRunning) showToast('Point cloud loaded from the selected file.');
     return true;
@@ -793,6 +870,263 @@ async function checkEngine(endpoint) {
   }
 }
 
+const maskReviewDialog = document.querySelector('#maskReviewDialog');
+const maskPreview = document.querySelector('#maskPreview');
+const maskReviewStatus = document.querySelector('#maskReviewStatus');
+const maskPhotoCounter = document.querySelector('#maskPhotoCounter');
+const maskBrushSize = document.querySelector('#maskBrushSize');
+let maskReviewState = null;
+let resolveMaskReview = null;
+
+async function maskApi(job, suffix, options = {}) {
+  const response = await fetch(`${job.endpoint}/jobs/${encodeURIComponent(job.id)}${suffix}`, {
+    ...options, headers: { ...engineHeaders(), ...(options.headers || {}) }, cache: 'no-store',
+  });
+  if (!response.ok) throw new Error(await responseError(response));
+  return response;
+}
+
+function drawMaskPreview() {
+  const review = maskReviewState;
+  if (!review?.photo || !review.maskCanvas) return;
+  const { width, height } = review.maskCanvas;
+  if (maskPreview.width !== width || maskPreview.height !== height) {
+    maskPreview.width = width;
+    maskPreview.height = height;
+  }
+  const context = maskPreview.getContext('2d');
+  context.clearRect(0, 0, width, height);
+  context.drawImage(review.photo, 0, 0, width, height);
+  const mask = review.maskCanvas.getContext('2d').getImageData(0, 0, width, height);
+  const tint = new ImageData(width, height);
+  for (let i = 0; i < mask.data.length; i += 4) {
+    const keep = mask.data[i] >= 128;
+    tint.data[i] = keep ? 92 : 239;
+    tint.data[i + 1] = keep ? 223 : 72;
+    tint.data[i + 2] = keep ? 144 : 71;
+    tint.data[i + 3] = keep ? 26 : 142;
+  }
+  review.overlayCanvas.width = width;
+  review.overlayCanvas.height = height;
+  review.overlayCanvas.getContext('2d').putImageData(tint, 0, 0);
+  context.drawImage(review.overlayCanvas, 0, 0);
+  maskPhotoCounter.textContent = `Photo ${review.index + 1} of ${review.total}`;
+}
+
+async function readImage(blob) {
+  const url = URL.createObjectURL(blob);
+  const image = new Image();
+  image.src = url;
+  try { await image.decode(); }
+  catch (error) { URL.revokeObjectURL(url); throw error; }
+  return { image, url };
+}
+
+async function loadMaskReviewPhoto(index) {
+  const review = maskReviewState;
+  if (!review) return;
+  if (review.dirty && review.index !== index) await saveCurrentMask();
+  review.index = index;
+  maskReviewStatus.textContent = 'Loading this photo and its AI mask…';
+  const photoPath = `/photos/${index}`;
+  const maskPath = `/masks/${index}`;
+  const [photoResponse, maskResponse, automaticResponse] = await Promise.all([
+    maskApi(review.job, photoPath), maskApi(review.job, maskPath), maskApi(review.job, `${maskPath}?automatic=true`),
+  ]);
+  const [photoLoaded, maskLoaded, automaticLoaded] = await Promise.all([
+    readImage(await photoResponse.blob()), readImage(await maskResponse.blob()), readImage(await automaticResponse.blob()),
+  ]);
+  if (review.photoUrl) URL.revokeObjectURL(review.photoUrl);
+  if (review.maskUrl) URL.revokeObjectURL(review.maskUrl);
+  if (review.automaticUrl) URL.revokeObjectURL(review.automaticUrl);
+  review.photo = photoLoaded.image;
+  review.photoUrl = photoLoaded.url;
+  review.maskUrl = maskLoaded.url;
+  review.automaticUrl = automaticLoaded.url;
+  const ratio = Math.min(1, 1100 / Math.max(review.photo.naturalWidth, review.photo.naturalHeight));
+  const width = Math.max(1, Math.round(review.photo.naturalWidth * ratio));
+  const height = Math.max(1, Math.round(review.photo.naturalHeight * ratio));
+  maskPreview.style.aspectRatio = `${width} / ${height}`;
+  review.maskCanvas = document.createElement('canvas');
+  review.maskCanvas.width = width;
+  review.maskCanvas.height = height;
+  review.maskCanvas.getContext('2d').drawImage(maskLoaded.image, 0, 0, width, height);
+  review.automaticCanvas = document.createElement('canvas');
+  review.automaticCanvas.width = width;
+  review.automaticCanvas.height = height;
+  review.automaticCanvas.getContext('2d').drawImage(automaticLoaded.image, 0, 0, width, height);
+  review.overlayCanvas = document.createElement('canvas');
+  review.dirty = false;
+  drawMaskPreview();
+  maskReviewStatus.textContent = 'Green stays in the model; red is ignored. Paint to correct the mask.';
+}
+
+function openMaskReview(job, headers, total) {
+  return new Promise(async (resolve, reject) => {
+    maskReviewState = { job, headers, total, index: 0, dirty: false, mode: 'keep' };
+    resolveMaskReview = resolve;
+    try {
+      maskReviewDialog.showModal();
+      await loadMaskReviewPhoto(0);
+    } catch (error) {
+      maskReviewDialog.close();
+      maskReviewState = null;
+      resolveMaskReview = null;
+      reject(error);
+    }
+  });
+}
+
+function closeMaskReview(approved) {
+  if (!maskReviewState) return;
+  const result = resolveMaskReview;
+  for (const key of ['photoUrl', 'maskUrl', 'automaticUrl']) {
+    if (maskReviewState[key]) URL.revokeObjectURL(maskReviewState[key]);
+  }
+  maskReviewDialog.close();
+  maskReviewState = null;
+  resolveMaskReview = null;
+  result?.(approved);
+}
+
+async function saveCurrentMask() {
+  const review = maskReviewState;
+  if (!review?.dirty) return;
+  maskReviewStatus.textContent = 'Saving your mask correction…';
+  const blob = await new Promise(resolve => review.maskCanvas.toBlob(resolve, 'image/png'));
+  if (!blob) throw new Error('Could not prepare this mask correction.');
+  await maskApi(review.job, `/masks/${review.index}`, {
+    method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob,
+  });
+  review.dirty = false;
+  maskReviewStatus.textContent = 'Mask correction saved. Continue reviewing or start reconstruction.';
+}
+
+async function waitForMaskReview(job, headers) {
+  const jobUrl = `${job.endpoint}/jobs/${encodeURIComponent(job.id)}`;
+  const started = Date.now();
+  while (Date.now() - started < 45 * 60 * 1000) {
+    const response = await fetch(jobUrl, { headers, cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error(await responseError(response));
+    const status = await response.json();
+    if (status.state === 'awaiting_mask_review') return status;
+    if (status.state === 'failed' || status.state === 'canceled') {
+      rememberJob(null);
+      throw new Error(status.detail || 'AI mask generation failed.');
+    }
+    showProcessing('Preparing AI masks', status.detail || 'Separating the object from its background…', 'focus');
+    engineStatus.textContent = status.detail || 'Preparing AI masks for review…';
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+  throw new Error('AI mask generation took longer than 45 minutes. Reconnect to check the job.');
+}
+
+async function reviewAndStart(job, headers, total) {
+  const maskStatus = await waitForMaskReview(job, headers);
+  total = maskStatus.totalImages || total;
+  overlay.classList.remove('show');
+  const approved = await openMaskReview(job, headers, total);
+  if (!approved) {
+    await fetch(`${job.endpoint}/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE', headers });
+    rememberJob(null);
+    engineStatus.textContent = 'AI mask review canceled. Original photos remain selected.';
+    return false;
+  }
+  await saveCurrentMask();
+  await maskApi(job, '/approve-masks', { method: 'POST' });
+  const started = await maskApi(job, '/start', { method: 'POST' });
+  if (!started.ok) throw new Error(await responseError(started));
+  rememberJob({ id: job.id, endpoint: job.endpoint });
+  await finishReconstruction(activeJob, headers);
+  return true;
+}
+
+document.querySelector('#maskPrevious').addEventListener('click', async () => {
+  if (!maskReviewState) return;
+  try { await loadMaskReviewPhoto((maskReviewState.index - 1 + maskReviewState.total) % maskReviewState.total); }
+  catch (error) { maskReviewStatus.textContent = error.message; }
+});
+document.querySelector('#maskNext').addEventListener('click', async () => {
+  if (!maskReviewState) return;
+  try { await loadMaskReviewPhoto((maskReviewState.index + 1) % maskReviewState.total); }
+  catch (error) { maskReviewStatus.textContent = error.message; }
+});
+document.querySelector('#maskKeep').addEventListener('click', event => {
+  if (!maskReviewState) return;
+  maskReviewState.mode = 'keep';
+  event.currentTarget.classList.add('selected');
+  event.currentTarget.setAttribute('aria-pressed', 'true');
+  document.querySelector('#maskRemove').classList.remove('selected');
+  document.querySelector('#maskRemove').setAttribute('aria-pressed', 'false');
+});
+document.querySelector('#maskRemove').addEventListener('click', event => {
+  if (!maskReviewState) return;
+  maskReviewState.mode = 'remove';
+  event.currentTarget.classList.add('selected');
+  event.currentTarget.setAttribute('aria-pressed', 'true');
+  document.querySelector('#maskKeep').classList.remove('selected');
+  document.querySelector('#maskKeep').setAttribute('aria-pressed', 'false');
+});
+document.querySelector('#maskReset').addEventListener('click', () => {
+  if (!maskReviewState) return;
+  const review = maskReviewState;
+  review.maskCanvas.getContext('2d').drawImage(review.automaticCanvas, 0, 0);
+  review.dirty = true;
+  drawMaskPreview();
+  maskReviewStatus.textContent = 'Restored the AI mask for this photo. This will be saved when you continue.';
+});
+maskPreview.addEventListener('pointerdown', event => {
+  if (!maskReviewState) return;
+  event.preventDefault();
+  maskPreview.setPointerCapture(event.pointerId);
+  const rect = maskPreview.getBoundingClientRect();
+  const x = (event.clientX - rect.left) * maskPreview.width / rect.width;
+  const y = (event.clientY - rect.top) * maskPreview.height / rect.height;
+  const context = maskReviewState.maskCanvas.getContext('2d');
+  const brush = Number(maskBrushSize.value) * maskPreview.width / rect.width;
+  context.beginPath();
+  context.arc(x, y, brush / 2, 0, Math.PI * 2);
+  context.fillStyle = maskReviewState.mode === 'keep' ? '#fff' : '#000';
+  context.fill();
+  maskReviewState.lastBrushPoint = { x, y };
+  maskReviewState.dirty = true;
+  drawMaskPreview();
+});
+maskPreview.addEventListener('pointermove', event => {
+  if (!maskReviewState?.lastBrushPoint) return;
+  const rect = maskPreview.getBoundingClientRect();
+  const point = { x: (event.clientX - rect.left) * maskPreview.width / rect.width, y: (event.clientY - rect.top) * maskPreview.height / rect.height };
+  const context = maskReviewState.maskCanvas.getContext('2d');
+  context.beginPath();
+  context.moveTo(maskReviewState.lastBrushPoint.x, maskReviewState.lastBrushPoint.y);
+  context.lineTo(point.x, point.y);
+  context.lineWidth = Number(maskBrushSize.value) * maskPreview.width / rect.width;
+  context.lineCap = 'round';
+  context.lineJoin = 'round';
+  context.strokeStyle = maskReviewState.mode === 'keep' ? '#fff' : '#000';
+  context.stroke();
+  maskReviewState.lastBrushPoint = point;
+  maskReviewState.dirty = true;
+  drawMaskPreview();
+});
+function stopMaskBrush() { if (maskReviewState) maskReviewState.lastBrushPoint = null; }
+maskPreview.addEventListener('pointerup', stopMaskBrush);
+maskPreview.addEventListener('pointercancel', stopMaskBrush);
+maskPreview.addEventListener('lostpointercapture', stopMaskBrush);
+document.querySelector('#maskCancel').addEventListener('click', () => closeMaskReview(false));
+document.querySelector('#maskClose').addEventListener('click', () => closeMaskReview(false));
+maskReviewDialog.addEventListener('cancel', event => { event.preventDefault(); closeMaskReview(false); });
+document.querySelector('#maskApprove').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    await saveCurrentMask();
+    closeMaskReview(true);
+  } catch (error) {
+    maskReviewStatus.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+
 async function startReconstruction() {
   if (reconstructionRunning) return;
   const issue = reconstructionInputIssue();
@@ -858,12 +1192,22 @@ async function startReconstruction() {
         engineStatus.textContent = description;
       }
     }
-    showProcessing('Starting reconstruction', 'All photos received. Requesting a GPU job…', 'sparse');
-    const startedJob = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/start`, { method: 'POST', headers });
-    if (!startedJob.ok) throw new Error(await responseError(startedJob));
-    uploadJobId = null;
-    rememberJob({ id: job.id, endpoint });
-    await finishReconstruction(activeJob, headers);
+    if (isolateForeground.checked) {
+      const reviewJob = { id: job.id, endpoint, maskReview: true };
+      rememberJob(reviewJob);
+      showProcessing('Preparing AI masks', 'The photos are uploaded. Creating masks for your review…', 'focus');
+      const prepared = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/prepare-masks`, { method: 'POST', headers });
+      if (!prepared.ok) throw new Error(await responseError(prepared));
+      uploadJobId = null;
+      await reviewAndStart(reviewJob, headers, photos.length);
+    } else {
+      showProcessing('Starting reconstruction', 'All photos received. Requesting a GPU job…', 'sparse');
+      const startedJob = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/start`, { method: 'POST', headers });
+      if (!startedJob.ok) throw new Error(await responseError(startedJob));
+      uploadJobId = null;
+      rememberJob({ id: job.id, endpoint });
+      await finishReconstruction(activeJob, headers);
+    }
   } catch (error) {
     const uploadInterrupted = Boolean(uploadJobId);
     let uploadReleased = !uploadInterrupted;
@@ -944,6 +1288,12 @@ async function finishReconstruction(job, headers) {
   }
   if (!result.ok) throw new Error(await responseError(result));
   const resultFile = new File([await result.blob()], 'truvue_dense_confidence.ply', { type: 'application/octet-stream' });
+  const prior = currentCloud?.sourceFile ? {
+    file: currentCloud.sourceFile,
+    meshFile: currentCloud.meshFile || null,
+    reconstruction: currentCloud.reconstruction || null,
+    name: currentCloud.name || currentCloud.sourceFile.name,
+  } : null;
   await loadResult(resultFile);
   currentCloud.scoreKind = status.scoreType || 'relative local support';
   let meshLoadNote = '';
@@ -967,6 +1317,15 @@ async function finishReconstruction(job, headers) {
     totalImages: status.totalImages,
     isolateForeground: Boolean(status.isolateForeground),
   };
+  if (prior) {
+    previousResultVersion = prior;
+    latestResultVersion = { file: resultFile, meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction, name: resultFile.name };
+    const selector = document.querySelector('#resultVersion');
+    selector.options[0].textContent = `New · ${latestResultVersion.name}`;
+    selector.options[1].textContent = `Previous · ${previousResultVersion.name}`;
+    selector.value = 'latest';
+    document.querySelector('#resultVersionControl').hidden = false;
+  }
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.' + meshLoadNote;
   const registered = Number(status.registeredImages) || 0;
   const total = Number(status.totalImages) || 0;
@@ -990,7 +1349,8 @@ async function reconnectReconstruction() {
   reconstructButton.disabled = true;
   showProcessing('Reconnecting to reconstruction', 'Checking the saved job on the engine…', 'sparse');
   try {
-    await finishReconstruction(activeJob, engineHeaders());
+    if (activeJob.maskReview) await reviewAndStart(activeJob, engineHeaders(), 0);
+    else await finishReconstruction(activeJob, engineHeaders());
   } catch (error) {
     showReconstructionError(error);
   } finally {
@@ -1061,6 +1421,10 @@ function syncModes() {
     button.setAttribute('aria-pressed', String(mode === colorMode));
   }
   document.querySelector('#resetView').disabled = !currentCloud;
+  const calibrateButton = document.querySelector('#calibrateScale');
+  calibrateButton.disabled = !currentCloud;
+  calibrateButton.textContent = currentCloud?.scaleCalibration ? 'Clear calibration' : 'Calibrate scale';
+  calibrateButton.title = currentCloud?.scaleCalibration ? 'Return to the uncalibrated file scale' : 'Set real-world scale from a known measurement';
   const flipButton = document.querySelector('#flipScene');
   flipButton.disabled = !currentCloud;
   flipButton.classList.toggle('selected', sceneFlipped);
@@ -1099,6 +1463,7 @@ document.querySelector('#resetView').addEventListener('click', fitScene);
 const rotateStep = 0.16;
 function updateFocusedPivot() {
   if (focusPointLocal) cloud.position.copy(focusPointLocal).applyQuaternion(cloud.quaternion).negate();
+  updateScaleBar();
 }
 function rotateView(horizontal, vertical) {
   cloud.rotation.y += horizontal;
@@ -1120,6 +1485,73 @@ document.querySelector('#resetOrientation').addEventListener('click', () => {
   stage.dataset.focused = 'false';
   document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
   fitScene();
+});
+document.querySelector('#calibrateScale').addEventListener('click', event => {
+  if (!currentCloud) return;
+  if (currentCloud.scaleCalibration) {
+    const key = calibrationKey(currentCloud.sourceFile);
+    if (key) {
+      try { localStorage.removeItem(key); } catch { /* Clear the current view even if storage is unavailable. */ }
+    }
+    currentCloud.scale = currentCloud.baseScale;
+    currentCloud.unit = currentCloud.baseUnit;
+    currentCloud.scaleCalibration = null;
+    syncModes();
+    updateResultUI(currentCloud.name, currentCloud.positions.length / 3, currentCloud.unit, currentCloud.scoreKind);
+    updateScaleBar();
+    showToast('Scale returned to the file coordinates.');
+    return;
+  }
+  calibratingScale = true;
+  calibrationPoints = [];
+  event.currentTarget.classList.add('selected');
+  event.currentTarget.setAttribute('aria-pressed', 'true');
+  document.querySelector('#viewHint').textContent = 'Click one end of a known length, then click the other end';
+  canvas.focus();
+});
+const calibrationDialog = document.querySelector('#calibrationDialog');
+const calibrationForm = document.querySelector('#calibrationForm');
+function stopScaleCalibration() {
+  calibratingScale = false;
+  calibrationPoints = [];
+  const button = document.querySelector('#calibrateScale');
+  button.classList.remove('selected');
+  button.setAttribute('aria-pressed', 'false');
+  document.querySelector('#viewHint').textContent = 'Click a point to focus · drag to orbit · scroll to zoom';
+}
+document.querySelector('#cancelCalibration').addEventListener('click', () => {
+  calibrationDialog.close();
+  stopScaleCalibration();
+});
+calibrationDialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  calibrationDialog.close();
+  stopScaleCalibration();
+});
+calibrationForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const length = Number(document.querySelector('#calibrationDistance').value);
+  const unit = document.querySelector('#calibrationUnit').value;
+  const normalizedDistance = calibrationPoints[0]?.distanceTo(calibrationPoints[1]);
+  if (!(length > 0) || !Number.isFinite(length) || !(normalizedDistance > 1e-8)) {
+    document.querySelector('#calibrationError').textContent = 'Enter a positive distance and select two different points.';
+    document.querySelector('#calibrationError').hidden = false;
+    return;
+  }
+  const calibration = { length, unit, normalizedDistance };
+  currentCloud.scale = length / normalizedDistance;
+  currentCloud.unit = unit;
+  currentCloud.scaleCalibration = calibration;
+  const key = calibrationKey(currentCloud.sourceFile);
+  if (key) {
+    try { localStorage.setItem(key, JSON.stringify(calibration)); } catch { /* Calibration still applies for this open viewer. */ }
+  }
+  calibrationDialog.close();
+  stopScaleCalibration();
+  syncModes();
+  updateResultUI(currentCloud.name, currentCloud.positions.length / 3, currentCloud.unit, currentCloud.scoreKind);
+  updateScaleBar();
+  showToast(`Scale calibrated from ${length} ${unit}.`);
 });
 document.querySelector('#flipScene').addEventListener('click', event => {
   if (!currentCloud) return;
@@ -1149,6 +1581,7 @@ function downloadSceneReport() {
     sourceFile: currentCloud.name,
     displayedPointCount: pointCount,
     coordinateUnit: currentCloud.unit,
+    scaleCalibration: currentCloud.scaleCalibration || null,
     reliabilityType: currentCloud.scoreKind || null,
     ...(currentCloud.reconstruction ? { reconstruction: currentCloud.reconstruction } : {}),
     reliabilityBands: bands,
@@ -1161,6 +1594,7 @@ function downloadSceneReport() {
     stagedCaptureCount: files.length,
     notes: [
       'Reliability bands are relative rankings derived from the values supplied in the imported file, not calibrated probabilities.',
+      ...(currentCloud.scaleCalibration ? [`Scale calibrated from a known ${currentCloud.scaleCalibration.length} ${currentCloud.scaleCalibration.unit} reference; result accuracy also depends on reconstruction quality and endpoint selection.`] : ['Scale is in uncalibrated file coordinates.']),
       'Reliability band totals describe the points loaded in the viewer; very large clouds may be sampled for smooth display. The original PLY remains available to save.',
       ...(displayMode === 'surface' ? ['The surface mesh is inferred from the original points and may bridge areas without photo-supported measurements.'] : []),
     ],
@@ -1177,6 +1611,20 @@ function downloadSceneReport() {
 }
 
 document.querySelector('#downloadReport').addEventListener('click', downloadSceneReport);
+document.querySelector('#resultVersion').addEventListener('change', async event => {
+  const version = event.currentTarget.value === 'previous' ? previousResultVersion : latestResultVersion;
+  if (!version?.file) return;
+  try {
+    if (!await loadResult(version.file)) return;
+    if (version.meshFile) await attachSurfaceMesh(version.meshFile);
+    currentCloud.reconstruction = version.reconstruction;
+    if (version === previousResultVersion) {
+      document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Earlier 3D result restored. Your newer reconstruction remains available in the result version selector.';
+    }
+  } catch (error) {
+    showToast(error.message || 'Could not restore that 3D result.', { error: true, title: 'Could not switch result' });
+  }
+});
 document.querySelector('#downloadCloud').addEventListener('click', () => {
   const file = currentCloud?.sourceFile;
   if (!file) return;
@@ -1199,6 +1647,9 @@ document.querySelector('#downloadMesh').addEventListener('click', () => {
 });
 document.querySelector('#clearResult').addEventListener('click', () => {
   if (!activeJob) rememberJob(null);
+  previousResultVersion = null;
+  latestResultVersion = null;
+  document.querySelector('#resultVersionControl').hidden = true;
   currentCloud = null;
   bandFilter.value = 'all';
   bandFilter.disabled = true;
@@ -1280,6 +1731,21 @@ function focusPointAt(event) {
     if (distance < nearestDistance) { nearestDistance = distance; nearestIndex = i; }
   }
   if (nearestIndex < 0 || nearestDistance > 48 * 48) return;
+  if (calibratingScale) {
+    calibrationPoints.push(new THREE.Vector3().fromArray(positions, nearestIndex));
+    if (calibrationPoints.length === 1) {
+      document.querySelector('#viewHint').textContent = 'First point selected · click the other end of the measured length';
+    } else {
+      calibratingScale = false;
+      document.querySelector('#calibrateScale').classList.remove('selected');
+      document.querySelector('#calibrateScale').setAttribute('aria-pressed', 'false');
+      document.querySelector('#viewHint').textContent = 'Enter the real measured distance to set the scale bar';
+      document.querySelector('#calibrationError').hidden = true;
+      document.querySelector('#calibrationDialog').showModal();
+      document.querySelector('#calibrationDistance').focus();
+    }
+    return;
+  }
   focusPointLocal = new THREE.Vector3().fromArray(positions, nearestIndex);
   updateFocusedPivot();
   stage.dataset.focused = 'true';
@@ -1295,6 +1761,7 @@ canvas.addEventListener('pointerup', event => {
 canvas.addEventListener('lostpointercapture', () => { drag = null; stage.classList.remove('is-dragging'); });
 function zoomView(factor) {
   camera.position.z = clamp(camera.position.z * factor, 0.25, 80);
+  updateScaleBar();
 }
 
 canvas.addEventListener('keydown', event => {
@@ -1315,7 +1782,7 @@ canvas.addEventListener('keydown', event => {
 canvas.addEventListener('wheel', event => {
   if (!currentCloud) return;
   event.preventDefault();
-  focusPointAt(event);
+  if (!calibratingScale) focusPointAt(event);
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
   zoomView(Math.exp(clamp(event.deltaY * unit * 0.001, -0.35, 0.35)));
 }, { passive: false });
