@@ -844,6 +844,7 @@ async function extractVideoFrames(file) {
       file: new File([frame.blob], `${file.name.replace(/\.[^.]+$/, '')}_frame_${String(index + 1).padStart(3, '0')}.jpg`, { type: 'image/jpeg' }),
       time: frame.time,
       sharpness: frame.sharpness,
+      sourceVideo: file.name,
       thumbnailUrl: URL.createObjectURL(frame.blob),
       selected: true,
     }));
@@ -913,6 +914,11 @@ document.querySelector('#addSelectedFrames').addEventListener('click', () => {
     type: candidate.file.type,
     size: candidate.file.size,
     url: candidate.thumbnailUrl,
+    captureSource: 'video',
+    sourceVideo: candidate.sourceVideo,
+    frameTimeSeconds: Number(candidate.time.toFixed(3)),
+    selectionSharpness: Number(candidate.sharpness.toFixed(3)),
+    selectionMethod: 'browser-sharpness-and-image-change-review',
   }));
   const selectedSet = new Set(selected);
   frameCandidates.filter(candidate => !selectedSet.has(candidate)).forEach(candidate => URL.revokeObjectURL(candidate.thumbnailUrl));
@@ -1510,7 +1516,16 @@ async function finishReconstruction(job, headers) {
     processingSeconds: status.processingSeconds ?? null,
     registeredImages: status.registeredImages,
     totalImages: status.totalImages,
+    enginePointCount: Number(status.pointCount) || null,
     isolateForeground: Boolean(status.isolateForeground),
+    captureManifest: files.map(capture => ({
+      file: capture.name,
+      source: capture.captureSource || 'photo',
+      ...(capture.sourceVideo ? { sourceVideo: capture.sourceVideo } : {}),
+      ...(Number.isFinite(capture.frameTimeSeconds) ? { frameTimeSeconds: capture.frameTimeSeconds } : {}),
+      ...(Number.isFinite(capture.selectionSharpness) ? { selectionSharpness: capture.selectionSharpness } : {}),
+      ...(capture.selectionMethod ? { selectionMethod: capture.selectionMethod } : {}),
+    })),
   };
   if (prior) {
     previousResultVersion = prior;

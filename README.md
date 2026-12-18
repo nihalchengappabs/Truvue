@@ -33,6 +33,14 @@ The current engine accepts 3–60 JPG, PNG, WEBP, or TIFF images, with a maximum
 
 Choose **Select a video** to extract candidate JPEG frames in the browser (MP4, MOV, or WEBM; up to two minutes and 500 MB). TruVue samples frames, ranks them using a simple sharpness estimate, and removes very similar adjacent frames. It then shows a review grid where you can deselect poor or redundant views before adding the chosen frames to the usual photo list. Keep frames with different angles and overlapping views; reconstruction starts only after you click **Reconstruct from photos**. This is browser-based frame selection, not a trained ML model. It needs a modern browser that can decode the video; exact format support varies by device. Review the candidates because automatic sharpness and image-change checks can miss useful views or keep a blurry one.
 
+### Compare video frames with still photos
+
+Use the same object, lighting, background, GPU session, reconstruction mode, and foreground-isolation setting for both runs. Capture a slow video orbit and a separate still-photo orbit that cover the same angles. Keep the object and camera distance steady, and make sure both sets include overlapping front, side, rear, and upper views. Run one reconstruction from the reviewed video frames and another from the still photos. Save each PLY and its **Download report** JSON with clear names such as `object-video.ply` / `object-video-report.json` and `object-photos.ply` / `object-photos-report.json`.
+
+Compare the report fields `processingSeconds`, `registeredImages`, `totalImages`, and `enginePointCount`. Then inspect both PLYs in the viewer from matching angles: note missing surfaces, holes, stray background points, and whether small edges remain recognizable. Video frames can be redundant or blurred, while still photos can cover angles more deliberately; the reports describe the capture set and timing, but do not claim geometric accuracy. Because the video and stills are separate captures, treat this as a practical workflow comparison rather than a controlled comparison of the frame selector alone.
+
+The report for a reconstruction includes a `captureManifest`. For video frames it records the source video name, timestamp, sharpness estimate, and that browser selection/review was used; for still photos it records the selected filenames. Keep the original video/photos alongside the reports if you need to reproduce the comparison later.
+
 ## Current behavior
 
 - Selected captures stay in browser memory until **Reconstruct from photos** is clicked. The browser sends the photos to the connected GPU engine in 8 MB chunks. The engine stores the working files for the session.
@@ -52,7 +60,7 @@ Imported results include a summary of displayed points across lower, middle, and
 - Use **Display** to switch between the original reconstructed points and an optional inferred surface mesh. The mesh can make shape easier to read and can bridge unsupported gaps, so the original points remain the geometry to inspect for photo-supported coverage. Save the two files separately.
 - **Save 3D result** downloads the original loaded PLY or JSON, including any RGB and reliability data in that file. Import it later to review the scene without a GPU session.
 - Open **Reliability breakdown** to isolate the lower, middle, or higher band while keeping your camera angle. The filter changes the view only.
-- **Download report** saves a JSON summary of the points loaded in the viewer, records which band and representation are visible, and includes a warning when the inferred surface view is active. Results generated in the current session also include the mode, engine processing time, and registered photo count when supplied by the engine.
+- **Download report** saves a JSON summary of the points loaded in the viewer, records which band and representation are visible, and includes a warning when the inferred surface view is active. Results generated in the current session also include the mode, engine processing time, registered photo count, dense point count, and selected capture manifest when supplied by the engine or browser.
 
 The viewer renders up to 500,000 points for responsiveness. When an engine result is larger, it keeps a sample for display; **Save 3D result** still downloads the full point-cloud file.
 
