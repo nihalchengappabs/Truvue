@@ -671,8 +671,11 @@ const engineKeyInput = document.querySelector('#engineKey');
 const engineStatus = document.querySelector('#engineStatus');
 const reconstructButton = document.querySelector('#reconstructButton');
 const reconstructionProfile = document.querySelector('#reconstructionProfile');
+const isolateForeground = document.querySelector('#isolateForeground');
 const hostedEnginePath = document.querySelector('meta[name="truvue-engine"]')?.content;
 const hostedEngine = hostedEnginePath ? new URL(hostedEnginePath, location.href).href : '';
+isolateForeground.checked = sessionStorage.getItem('truvue-isolate-foreground') === 'true';
+isolateForeground.addEventListener('change', () => sessionStorage.setItem('truvue-isolate-foreground', String(isolateForeground.checked)));
 engineUrlInput.value = sessionStorage.getItem('truvue-engine-url') || '';
 engineKeyInput.value = sessionStorage.getItem('truvue-engine-key') || '';
 engineUrlInput.addEventListener('input', () => {
@@ -756,6 +759,7 @@ function updateReconstructionButton({ resetStatus = true } = {}) {
   reconstructButton.textContent = activeJob ? 'Reconnect to reconstruction' : 'Reconstruct from photos';
   reconstructButton.disabled = reconstructionRunning || Boolean(issue);
   reconstructionProfile.disabled = reconstructionRunning || Boolean(activeJob);
+  isolateForeground.disabled = reconstructionRunning || Boolean(activeJob);
   if (resetStatus && !reconstructionRunning) delete engineStatus.dataset.outcome;
   if (!reconstructionRunning && !engineStatus.dataset.outcome) {
     engineStatus.textContent = issue || (activeJob
@@ -822,6 +826,7 @@ async function startReconstruction() {
       body: JSON.stringify({
         images: photos.map(item => ({ name: item.name, size: item.size })),
         profile: reconstructionProfile.value,
+        isolateForeground: isolateForeground.checked,
       }),
     });
     if (created.status === 401 || created.status === 403) {
@@ -918,6 +923,7 @@ async function finishReconstruction(job, headers) {
     }
     if (status.state === 'completed') break;
     const stageTitles = {
+      focus: 'Isolating the main object',
       sparse: 'Finding camera poses',
       dense: 'Building the dense point cloud',
       scoring: 'Scoring point support',
@@ -959,6 +965,7 @@ async function finishReconstruction(job, headers) {
     processingSeconds: status.processingSeconds ?? null,
     registeredImages: status.registeredImages,
     totalImages: status.totalImages,
+    isolateForeground: Boolean(status.isolateForeground),
   };
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Colors show relative local point-density support; this is not calibrated geometric accuracy.' + meshLoadNote;
   const registered = Number(status.registeredImages) || 0;
@@ -969,7 +976,7 @@ async function finishReconstruction(job, headers) {
     : registrationRate < 0.9
       ? ' Some views were not used; inspect the cloud for missing surfaces.'
       : '';
-  engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${registered}/${total} photos registered.${coverageNote}`;
+  engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${registered}/${total} photos registered.${status.isolateForeground ? ' AI foreground isolation was used.' : ''}${coverageNote}`;
   engineStatus.dataset.outcome = 'success';
   // Keep the job in session storage so a refresh can reopen a finished result.
   activeJob = null;

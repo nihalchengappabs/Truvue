@@ -5,3 +5,4 @@ numpy
 scipy
 plyfile
 pycolmap-cuda12
+rembg[cpu]

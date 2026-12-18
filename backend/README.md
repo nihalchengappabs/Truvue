@@ -67,6 +67,10 @@ After the original scored point cloud is written, the engine also tries COLMAP P
 
 The image cap preserves aspect ratio and does not upscale smaller photos. Source views depend on the cameras that register and overlap. High detail needs more GPU memory and time; if the T4 runs out of memory, use Balanced. High detail settings trade speed for denser depth estimates and can still produce gaps where photos lack overlap or texture. Clients that omit the optional `profile` field retain the engine's previous settings.
 
+### Optional AI foreground isolation
+
+Turn on **AI isolate the main object** in the site before reconstructing a capture set. The engine uses `rembg` with the U2Net salient-object model to create masks. COLMAP applies them during feature extraction and again to the undistorted dense views before depth fusion; the uploaded photos stay unchanged. The first model automatically isolates the most prominent subject; it does not yet accept a text prompt or let the user edit masks. Use it when the same single object is prominent across the capture set. Inspect output for multiple objects, reflective damage, thin structures, or occlusion: segmentation may remove real parts, and masking cannot recover surfaces absent from the photos. The first engine run downloads model weights and can take longer; `rembg[cpu]` is included in requirements for compatibility with Colab's CUDA PyCOLMAP environment.
+
 ### Compare modes on the same photos
 
 Run each mode with the same captures and GPU. Save the PLY and download its report before starting the next run. Compare registered photos, GPU processing time, visible gaps, and background clutter. The report measures engine processing time after upload and queueing. Compare wall-clock time separately when upload speed matters.

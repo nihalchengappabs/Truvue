@@ -212,6 +212,7 @@ class ImageSpec(BaseModel):
 class JobSpec(BaseModel):
     images: list[ImageSpec]
     profile: Literal["quick", "balanced", "detail"] | None = None
+    isolateForeground: bool = False
 
 
 def update(job_id: str, **changes: Any) -> None:
@@ -283,6 +284,61 @@ def validate_uploaded_images(job: dict[str, Any]) -> None:
         raise RuntimeError(f"Some selected files are invalid or duplicated: {examples}{more}. Remove them and retry.")
 
 
+def create_foreground_masks(image_paths: list[Path], masks_dir: Path, session: Any, *, background_key: tuple[int, int, int] | None = None) -> None:
+    """Mask background in coordinates of the images COLMAP will actually process."""
+    from PIL import Image, ImageFilter
+    from rembg import remove
+
+    masks_dir.mkdir(parents=True, exist_ok=True)
+    for index, source in enumerate(image_paths, start=1):
+        with Image.open(source) as opened:
+            rgb = opened.convert("RGB")
+            raw_mask = remove(rgb, session=session, only_mask=True, post_process_mask=True)
+            mask = raw_mask.convert("L") if isinstance(raw_mask, Image.Image) else Image.fromarray(np.asarray(raw_mask)).convert("L")
+            if mask.size != rgb.size:
+                mask = mask.resize(rgb.size, Image.Resampling.BILINEAR)
+            mask = mask.filter(ImageFilter.MinFilter(3)).point(lambda value: 255 if value >= 128 else 0)
+            mask.save(masks_dir / f"{source.name}.png", format="PNG", optimize=True)
+            if background_key is not None:
+                isolated = Image.composite(rgb, Image.new("RGB", rgb.size, background_key), mask)
+                image_format = Image.registered_extensions().get(source.suffix.lower())
+                if not image_format:
+                    raise RuntimeError(f"AI isolation does not support {source.suffix or 'this image format'}.")
+                save_options: dict[str, Any] = {}
+                if image_format == "JPEG":
+                    save_options.update(quality=95, subsampling=0)
+                elif image_format == "WEBP":
+                    save_options.update(quality=95)
+                isolated.save(source, format=image_format, **save_options)
+                isolated.close()
+            rgb.close()
+            mask.close()
+
+
+def isolate_foreground_images(job: dict[str, Any]) -> tuple[Path, Any]:
+    """Create sparse-feature masks; original uploaded images remain unchanged."""
+    try:
+        from rembg import new_session
+    except ImportError as error:
+        raise RuntimeError("AI object isolation is not installed in this engine. Restart it with backend requirements installed.") from error
+    session = new_session("u2net")
+    masks_dir = Path(job["workDir"]) / "masks"
+    image_paths = [Path(record["path"]) for record in job["files"]]
+    create_foreground_masks(image_paths, masks_dir, session)
+    return masks_dir, session
+
+
+def isolate_dense_images(dense: Path, session: Any) -> Path:
+    """Recompute aligned masks after undistortion, then apply them before MVS."""
+    images_dir = dense / "images"
+    image_paths = sorted(path for path in images_dir.iterdir() if path.is_file())
+    if not image_paths:
+        raise RuntimeError("COLMAP did not create undistorted images for foreground masking.")
+    masks_dir = dense / "masks"
+    create_foreground_masks(image_paths, masks_dir, session, background_key=(255, 0, 255))
+    return masks_dir
+
+
 def run_stage(job_id: str, stage: str, detail: str, progress: float, operation: Any) -> Any:
     update(job_id, state="running", stage=stage, detail=detail, progress=progress)
     return operation()
@@ -331,10 +387,12 @@ def add_relative_support(input_ply: Path, output_ply: Path, job_id: str) -> tupl
     return count, int(np.count_nonzero(finite))
 
 
-def fuse_dense_maps(pycolmap, fused: Path, dense: Path, profile: str | None) -> None:
+def fuse_dense_maps(pycolmap, fused: Path, dense: Path, profile: str | None, masks_dir: Path | None = None) -> None:
     """Keep more useful depth samples in quality modes without disabling filtering."""
     options = pycolmap.StereoFusionOptions()
     options.min_num_pixels = {"quick": 5, "balanced": 4, "detail": 3}.get(profile, 4)
+    if masks_dir is not None:
+        options.mask_path = str(masks_dir)
     input_type = "photometric" if profile == "quick" else "geometric"
     pycolmap.stereo_fusion(
         fused, dense, input_type=input_type, output_type="ply", options=options
@@ -402,10 +460,17 @@ def _process_job(job_id: str) -> None:
             raise RuntimeError("No image files were received.")
         validate_uploaded_images(job)
 
-        run_stage(job_id, "sparse", "Detecting image features and estimating camera calibration…", 0.05, lambda: pycolmap.extract_features(database, images))
-        run_stage(job_id, "sparse", "Matching overlapping photo views…", 0.12, lambda: pycolmap.match_exhaustive(database))
+        masks_dir = None
+        segmentation_session = None
+        if job.get("isolateForeground"):
+            masks_dir, segmentation_session = run_stage(job_id, "focus", "Separating the main object from background clutter with AI…", 0.04, lambda: isolate_foreground_images(job))
+        reader_options = pycolmap.ImageReaderOptions()
+        if masks_dir is not None:
+            reader_options.mask_path = str(masks_dir)
+        run_stage(job_id, "sparse", "Detecting image features and estimating camera calibration…", 0.14, lambda: pycolmap.extract_features(database, images, reader_options=reader_options))
+        run_stage(job_id, "sparse", "Matching overlapping photo views…", 0.22, lambda: pycolmap.match_exhaustive(database))
         sparse.mkdir(parents=True, exist_ok=True)
-        models = run_stage(job_id, "sparse", "Estimating camera poses and sparse geometry…", 0.22, lambda: pycolmap.incremental_mapping(database, images, sparse))
+        models = run_stage(job_id, "sparse", "Estimating camera poses and sparse geometry…", 0.30, lambda: pycolmap.incremental_mapping(database, images, sparse))
         if not models:
             raise RuntimeError("COLMAP could not register enough images to create a scene. Try sharper photos with more overlap.")
         model = max(models.values(), key=lambda reconstruction: (
@@ -420,10 +485,14 @@ def _process_job(job_id: str) -> None:
         update(job_id, registeredImages=registered, totalImages=len(job["files"]), registrationRatio=round(registered / len(job["files"]), 4), sparsePointCount=model.num_points3D())
 
         dense.mkdir(parents=True, exist_ok=True)
-        run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.38, lambda: prepare_dense_images(pycolmap, dense, model_dir, images, profile))
+        run_stage(job_id, "dense", "Preparing undistorted images and camera models…", 0.42, lambda: prepare_dense_images(pycolmap, dense, model_dir, images, profile))
+        fusion_masks = None
+        if segmentation_session is not None:
+            update(job_id, detail="Aligning AI masks to the undistorted photos…", progress=0.45)
+            fusion_masks = isolate_dense_images(dense, segmentation_session)
         run_stage(job_id, "dense", "Building per-view depth maps with CUDA PatchMatch stereo…", 0.48, lambda: build_depth_maps(pycolmap, dense, profile))
         fused = dense / "fused.ply"
-        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: fuse_dense_maps(pycolmap, fused, dense, profile))
+        run_stage(job_id, "dense", "Fusing multi-view depth maps into a dense point cloud…", 0.78, lambda: fuse_dense_maps(pycolmap, fused, dense, profile, fusion_masks))
         upright = orient_cloud_y_up(fused, model_dir / "images.bin")
         update(
             job_id,
@@ -444,7 +513,7 @@ def _process_job(job_id: str) -> None:
             mesh_error = str(error)
             mesh_path = None
         detail = "Dense points and inferred surface mesh are ready." if mesh_path else "Dense point cloud is ready; surface mesh could not be generated."
-        update(job_id, state="completed", stage="completed", detail=detail, progress=1.0, pointCount=count, resultPath=str(output), meshAvailable=bool(mesh_path), meshPath=str(mesh_path) if mesh_path else None, meshPointCount=mesh_count, meshError=mesh_error, scoreType="relative local support", processingSeconds=round(time.monotonic() - started, 1))
+        update(job_id, state="completed", stage="completed", detail=detail, progress=1.0, pointCount=count, resultPath=str(output), meshAvailable=bool(mesh_path), meshPath=str(mesh_path) if mesh_path else None, meshPointCount=mesh_count, meshError=mesh_error, scoreType="relative local support", isolateForeground=bool(job.get("isolateForeground")), processingSeconds=round(time.monotonic() - started, 1))
     except Exception as error:
         update(job_id, state="failed", stage="failed", detail=str(error), progress=1.0)
 
@@ -505,6 +574,7 @@ def create_job(spec: JobSpec, _: None = Depends(require_api_key)) -> dict[str, A
     job = {"id": job_id, "state": "uploading", "stage": "uploading", "detail": f"Preparing to receive {len(records)} photos…", "progress": 0.01, "createdAt": time.time(), "updatedAt": time.time(), "workDir": str(root), "files": records, "totalImages": len(records), "registeredImages": 0, "uploadedImages": 0, "totalUploadBytes": total, "uploadedBytes": 0}
     with LOCK:
         job["profile"] = spec.profile
+        job["isolateForeground"] = spec.isolateForeground
         JOBS[job_id] = job
     return {key: value for key, value in job.items() if key not in {"workDir", "files"}}
 

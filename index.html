@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=surface-density-2" />
+  <link rel="stylesheet" href="style.css?v=object-focus-1" />
 </head>
 <body>
   <div class="app-shell">
@@ -81,6 +81,7 @@
                   <option value="detail">High detail · slower, finer detail</option>
                 </select>
               </label>
+              <label class="focus-option"><input id="isolateForeground" type="checkbox" /><span><b>AI isolate the main object</b><small>Suppresses background clutter before reconstruction. Best when one object is prominent in each photo.</small></span></label>
               <button class="primary reconstruct-button" id="reconstructButton" disabled>Reconstruct from photos</button>
               <p class="engine-status" id="engineStatus" role="status">Connect the GPU engine, then select at least three overlapping photos.</p>
             </div>
@@ -112,6 +113,7 @@
         <ol class="processing-stages" id="processingStages" aria-label="Reconstruction stages" hidden>
           <li data-stage="check">Check readiness</li>
           <li data-stage="upload">Upload photos</li>
+          <li data-stage="focus">Isolate main object</li>
           <li data-stage="sparse">Find camera poses</li>
           <li data-stage="dense">Build point cloud</li>
           <li data-stage="scoring">Score point support</li>
@@ -129,6 +131,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=surface-density-2"></script>
+  <script type="module" src="app.js?v=object-focus-1"></script>
 </body>
 </html>

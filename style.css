@@ -162,6 +162,11 @@ summary { font-weight: 700; }
 .engine-setup { display: grid; gap: 10px; margin-top: 15px; }
 .engine-setup label { display: grid; gap: 4px; margin: 9px 0; font-size: .89rem; }
 .engine-setup input { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); }
+.engine-setup label.focus-option { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; margin: 2px 0 6px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg); }
+.focus-option input[type="checkbox"] { width: 18px; min-width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--accent, #234436); }
+.focus-option span { display: grid; gap: 3px; }
+.focus-option b { font-size: .9rem; }
+.focus-option small { color: var(--muted); font-size: .78rem; line-height: 1.45; }
 .engine-status { font-size: .85rem; overflow-wrap: anywhere; }
 .engine-status[data-outcome="success"] { color: #21634a; }
 .engine-status[data-outcome="error"] {
