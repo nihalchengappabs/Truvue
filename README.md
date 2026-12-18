@@ -29,6 +29,10 @@ The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is
 
 The current engine accepts 3–60 JPG, PNG, WEBP, or TIFF images, with a maximum of 150 MB per photo and 2 GB per set under the default limits. For an object, keep it still and move around it in small steps with the same camera. Cover the front, sides, rear, and upper surfaces with overlap. See the [engine guide](backend/README.md#reconstruction-modes) for the comparison procedure.
 
+## Start from a video
+
+Choose **Select a video** to extract candidate JPEG frames in the browser (MP4, MOV, or WEBM; up to two minutes and 500 MB). TruVue samples frames, ranks them using a simple sharpness estimate, and removes very similar adjacent frames. It then shows a review grid where you can deselect poor or redundant views before adding the chosen frames to the usual photo list. Keep frames with different angles and overlapping views; reconstruction starts only after you click **Reconstruct from photos**. This is browser-based frame selection, not a trained ML model. It needs a modern browser that can decode the video; exact format support varies by device. Review the candidates because automatic sharpness and image-change checks can miss useful views or keep a blurry one.
+
 ## Current behavior
 
 - Selected captures stay in browser memory until **Reconstruct from photos** is clicked. The browser sends the photos to the connected GPU engine in 8 MB chunks. The engine stores the working files for the session.

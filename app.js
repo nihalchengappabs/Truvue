@@ -29,6 +29,7 @@ function showProcessing(title, detail, stageName = null, uploadFraction = null) 
   overlay.classList.add('show');
 }
 const mediaInput = document.querySelector('#mediaInput');
+const videoInput = document.querySelector('#videoInput');
 const resultInput = document.querySelector('#resultInput');
 const bandFilter = document.querySelector('#bandFilter');
 const pointSize = document.querySelector('#pointSize');
@@ -727,6 +728,200 @@ function addCaptures(fileList) {
   updateCaptureList();
   showToast(`${unique.length} capture${unique.length === 1 ? '' : 's'} staged locally. No reconstruction has run.`);
 }
+
+const MAX_PHOTOS = 60;
+const MAX_VIDEO_BYTES = 500 * 1024 * 1024;
+let frameCandidates = [];
+const frameReviewDialog = document.querySelector('#frameReviewDialog');
+
+function waitForVideo(video, eventName) {
+  return new Promise((resolve, reject) => {
+    const onEvent = () => { cleanup(); resolve(); };
+    const onError = () => { cleanup(); reject(new Error('This video could not be opened by your browser. Try MP4, MOV, or WEBM.')); };
+    const cleanup = () => { video.removeEventListener(eventName, onEvent); video.removeEventListener('error', onError); };
+    video.addEventListener(eventName, onEvent, { once: true });
+    video.addEventListener('error', onError, { once: true });
+  });
+}
+
+function frameSharpness(canvas) {
+  const small = document.createElement('canvas');
+  small.width = 96;
+  small.height = 64;
+  const context = small.getContext('2d', { willReadFrequently: true });
+  context.drawImage(canvas, 0, 0, small.width, small.height);
+  const rgba = context.getImageData(0, 0, small.width, small.height).data;
+  const gray = new Float32Array(small.width * small.height);
+  for (let i = 0; i < gray.length; i++) gray[i] = rgba[i * 4] * 0.299 + rgba[i * 4 + 1] * 0.587 + rgba[i * 4 + 2] * 0.114;
+  let sum = 0, sumSquares = 0, count = 0;
+  for (let y = 1; y < small.height - 1; y++) for (let x = 1; x < small.width - 1; x++) {
+    const i = y * small.width + x;
+    const laplacian = gray[i - small.width] + gray[i - 1] - 4 * gray[i] + gray[i + 1] + gray[i + small.width];
+    sum += laplacian;
+    sumSquares += laplacian * laplacian;
+    count++;
+  }
+  small.width = 1;
+  small.height = 1;
+  return Math.max(0, sumSquares / count - (sum / count) ** 2);
+}
+
+function frameDifference(first, second) {
+  const a = first.thumbnailData;
+  const b = second.thumbnailData;
+  if (!a || !b || a.length !== b.length) return Infinity;
+  let difference = 0;
+  for (let i = 0; i < a.length; i += 4) {
+    const left = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114;
+    const right = b[i] * 0.299 + b[i + 1] * 0.587 + b[i + 2] * 0.114;
+    difference += Math.abs(left - right);
+  }
+  return difference / (a.length / 4);
+}
+
+async function extractVideoFrames(file) {
+  if (file.size > MAX_VIDEO_BYTES) throw new Error('This video is over the 500 MB limit. Choose a shorter clip.');
+  if (files.length >= MAX_PHOTOS) throw new Error('This scene already has 60 photos. Remove some before adding video frames.');
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.preload = 'metadata';
+  video.muted = true;
+  video.playsInline = true;
+  video.src = objectUrl;
+  try {
+    await waitForVideo(video, 'loadedmetadata');
+    const duration = video.duration;
+    if (!Number.isFinite(duration) || duration <= 0) throw new Error('The video duration could not be read.');
+    if (duration > 120) throw new Error('Videos can be up to 2 minutes. Trim this clip and try again.');
+    if (!video.videoWidth || !video.videoHeight) throw new Error('The video has no readable image frames.');
+    const slots = MAX_PHOTOS - files.length;
+    const sampleCount = Math.min(90, Math.max(12, Math.ceil(duration * 1.25)));
+    const step = duration / sampleCount;
+    const candidates = [];
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const context = canvas.getContext('2d');
+    for (let index = 0; index < sampleCount; index++) {
+      const time = Math.min(Math.max(0.02, (index + 0.5) * step), Math.max(0, duration - 0.04));
+      const seeked = waitForVideo(video, 'seeked');
+      video.currentTime = time;
+      await seeked;
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const thumbnail = document.createElement('canvas');
+      thumbnail.width = 96;
+      thumbnail.height = 64;
+      const thumbContext = thumbnail.getContext('2d', { willReadFrequently: true });
+      thumbContext.drawImage(canvas, 0, 0, thumbnail.width, thumbnail.height);
+      const thumbnailData = thumbContext.getImageData(0, 0, thumbnail.width, thumbnail.height).data;
+      const sharpness = frameSharpness(canvas);
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.9));
+      if (blob) candidates.push({ time, sharpness, blob, thumbnailData });
+      showProcessing('Selecting video frames', `Checking frame ${index + 1} of ${sampleCount} for blur and repeated views…`, null);
+      thumbnail.width = 1;
+      thumbnail.height = 1;
+    }
+    if (candidates.length < 3) throw new Error('The browser could not extract enough usable video frames. Try a different clip.');
+    const sharpValues = candidates.map(item => item.sharpness).sort((a, b) => a - b);
+    const sharpFloor = Math.max(1.5, sharpValues[Math.floor((sharpValues.length - 1) * 0.18)] * 0.4);
+    let filtered = candidates.filter(item => item.sharpness >= sharpFloor);
+    if (filtered.length < 3) filtered = candidates;
+    const distinct = [];
+    for (const candidate of filtered) {
+      const previous = distinct.at(-1);
+      if (previous && candidate.time - previous.time < Math.max(0.4, duration / 120)) {
+        if (candidate.sharpness > previous.sharpness) distinct[distinct.length - 1] = candidate;
+      } else if (!previous || frameDifference(previous, candidate) >= 2.2) distinct.push(candidate);
+    }
+    if (distinct.length < 3) distinct.push(...filtered.filter(item => !distinct.includes(item)).slice(0, 3 - distinct.length));
+    let review = distinct;
+    if (review.length > slots) {
+      review = Array.from({ length: slots }, (_, i) => distinct[Math.round(i * (distinct.length - 1) / Math.max(slots - 1, 1))]);
+    }
+    if (review.length < 3) throw new Error('Not enough distinct sharp frames were found. Record a slower pass with more angle changes.');
+    return review.map((frame, index) => ({
+      file: new File([frame.blob], `${file.name.replace(/\.[^.]+$/, '')}_frame_${String(index + 1).padStart(3, '0')}.jpg`, { type: 'image/jpeg' }),
+      time: frame.time,
+      sharpness: frame.sharpness,
+      thumbnailUrl: URL.createObjectURL(frame.blob),
+      selected: true,
+    }));
+  } finally {
+    video.removeAttribute('src');
+    video.load();
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function updateFrameSelectionCount() {
+  const count = document.querySelectorAll('#frameReviewGrid input:checked').length;
+  document.querySelector('#frameReviewCount').textContent = `${count} selected · ${Math.max(0, MAX_PHOTOS - files.length)} slot(s) available`;
+  document.querySelector('#addSelectedFrames').disabled = count < 3 || count > MAX_PHOTOS - files.length;
+}
+
+function openFrameReview(candidates, videoName) {
+  frameCandidates = candidates;
+  document.querySelector('#frameReviewTitle').textContent = `Review frames from ${videoName}`;
+  document.querySelector('#frameReviewStatus').textContent = `${candidates.length} candidate frames found. Selection uses browser-based sharpness and image-change checks, not a trained ML model.`;
+  const grid = document.querySelector('#frameReviewGrid');
+  grid.innerHTML = candidates.map((candidate, index) => `<article class="frame-card"><img src="${candidate.thumbnailUrl}" alt="Candidate at ${candidate.time.toFixed(1)} seconds"><label><input type="checkbox" data-frame="${index}" checked><span>${candidate.time.toFixed(1)} s · sharpness ${Math.round(candidate.sharpness)}</span></label></article>`).join('');
+  grid.querySelectorAll('input').forEach(input => input.addEventListener('change', updateFrameSelectionCount));
+  updateFrameSelectionCount();
+  frameReviewDialog.showModal();
+}
+
+async function handleVideoSelection(file) {
+  if (!file) return;
+  try {
+    showProcessing('Selecting video frames', 'Opening the video and checking browser support…', null);
+    const candidates = await extractVideoFrames(file);
+    overlay.classList.remove('show');
+    openFrameReview(candidates, file.name);
+  } catch (error) {
+    showToast(error.message || 'Could not select frames from this video.', { error: true, title: 'Video frame selection failed' });
+  } finally {
+    overlay.classList.remove('show');
+    videoInput.value = '';
+  }
+}
+
+videoInput.addEventListener('change', event => handleVideoSelection(event.target.files[0]));
+document.querySelector('#addVideo').addEventListener('click', () => videoInput.click());
+document.querySelector('#selectAllFrames').addEventListener('click', () => {
+  document.querySelectorAll('#frameReviewGrid input').forEach(input => { input.checked = true; });
+  updateFrameSelectionCount();
+});
+document.querySelector('#selectNoFrames').addEventListener('click', () => {
+  document.querySelectorAll('#frameReviewGrid input').forEach(input => { input.checked = false; });
+  updateFrameSelectionCount();
+});
+function closeFrameReview() {
+  frameReviewDialog.close();
+  frameCandidates.forEach(candidate => URL.revokeObjectURL(candidate.thumbnailUrl));
+  frameCandidates = [];
+}
+document.querySelector('#frameReviewClose').addEventListener('click', closeFrameReview);
+document.querySelector('#cancelFrameReview').addEventListener('click', closeFrameReview);
+frameReviewDialog.addEventListener('cancel', event => { event.preventDefault(); closeFrameReview(); });
+document.querySelector('#addSelectedFrames').addEventListener('click', () => {
+  const selected = [...document.querySelectorAll('#frameReviewGrid input:checked')].map(input => frameCandidates[Number(input.dataset.frame)]);
+  if (selected.length < 3 || selected.length > MAX_PHOTOS - files.length) return;
+  selected.forEach(candidate => files.push({
+    file: candidate.file,
+    name: candidate.file.name,
+    type: candidate.file.type,
+    size: candidate.file.size,
+    url: candidate.thumbnailUrl,
+  }));
+  const selectedSet = new Set(selected);
+  frameCandidates.filter(candidate => !selectedSet.has(candidate)).forEach(candidate => URL.revokeObjectURL(candidate.thumbnailUrl));
+  const added = selected.length;
+  frameCandidates = [];
+  frameReviewDialog.close();
+  updateCaptureList();
+  showToast(`${added} video frame${added === 1 ? '' : 's'} added. Review the photo list, then reconstruct when ready.`);
+});
 
 mediaInput.addEventListener('change', event => addCaptures(event.target.files));
 dropzone.addEventListener('keydown', event => {

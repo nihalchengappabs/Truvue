@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=object-focus-1" />
+  <link rel="stylesheet" href="style.css?v=video-frame-selection-1" />
 </head>
 <body>
   <div class="app-shell">
@@ -68,8 +68,9 @@
         </article>
 
         <aside class="right-column">
-          <article class="panel upload-panel" id="captures"><h2>Scene captures</h2><p class="panel-copy">Add overlapping photos of the same vehicle or scene.</p>
+          <article class="panel upload-panel" id="captures"><h2>Scene captures</h2><p class="panel-copy">Add overlapping photos or a steady video of the same vehicle or scene.</p>
             <label class="dropzone" id="dropzone" for="mediaInput" tabindex="0" role="button"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden /><span class="upload-icon">↑</span><b>Drop scene photos here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small></label>
+            <div class="video-capture-action"><button type="button" class="view-tool" id="addVideo">Select a video</button><input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden /><small>MP4, MOV, or WEBM · up to 2 minutes</small></div>
             <div class="engine-setup">
               <details id="manualEngineSettings" open><summary>GPU connection</summary>
               <label>Colab engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
@@ -111,6 +112,16 @@
       <div class="mask-brush-controls" role="group" aria-label="Mask correction tools"><span>Brush:</span><button type="button" class="view-tool selected" id="maskKeep" aria-pressed="true">Keep object</button><button type="button" class="view-tool" id="maskRemove" aria-pressed="false">Remove background</button><label>Size <input type="range" id="maskBrushSize" min="8" max="100" value="34" /></label><button type="button" class="view-tool" id="maskReset">Reset this photo</button></div>
       <p class="mask-review-status" id="maskReviewStatus" role="status">Paint over areas to correct the AI mask.</p>
       <footer><button type="button" class="view-tool" id="maskCancel">Cancel</button><button type="button" class="primary" id="maskApprove">Use masks &amp; reconstruct</button></footer>
+    </div>
+  </dialog>
+  <dialog class="frame-review-dialog" id="frameReviewDialog" aria-labelledby="frameReviewTitle">
+    <div class="frame-review-card">
+      <header><div><div class="section-kicker">VIDEO FRAME SELECTION</div><h2 id="frameReviewTitle">Review candidate frames</h2></div><button type="button" class="mask-close" id="frameReviewClose" aria-label="Close frame review">×</button></header>
+      <p class="mask-review-copy">Frames were sampled for sharpness and visual change. This automatic selection is a starting point—keep clear views with overlap and different angles; remove blurry or duplicate frames.</p>
+      <p class="frame-review-status" id="frameReviewStatus" role="status"></p>
+      <div class="frame-review-actions"><button type="button" class="view-tool" id="selectAllFrames">Select all</button><button type="button" class="view-tool" id="selectNoFrames">Clear selection</button><span id="frameReviewCount"></span></div>
+      <div class="frame-review-grid" id="frameReviewGrid"></div>
+      <footer><button type="button" class="view-tool" id="cancelFrameReview">Cancel</button><button type="button" class="primary" id="addSelectedFrames">Add selected frames</button></footer>
     </div>
   </dialog>
   <dialog class="calibration-dialog" id="calibrationDialog" aria-labelledby="calibrationTitle">
@@ -155,6 +166,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=real-scale-calibration-1"></script>
+  <script type="module" src="app.js?v=video-frame-selection-1"></script>
 </body>
 </html>
