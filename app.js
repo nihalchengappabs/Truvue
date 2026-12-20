@@ -606,6 +606,7 @@ async function loadResult(file) {
     currentCloud.sourceIdentity = await fingerprintFile(file);
     restoreScaleCalibration(file);
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
+    navigateTo('review');
     if (!reconstructionRunning) showToast('Point cloud loaded from the selected file.');
     return true;
   } catch (error) {
@@ -1626,7 +1627,7 @@ resultInput.addEventListener('change', async event => {
   else if (file && activeJob && !reconstructionRunning) await loadResult(file);
 });
 
-document.querySelector('#newScene').addEventListener('click', () => mediaInput.click());
+document.querySelector('#newScene').addEventListener('click', () => navigateTo('capture'));
 const modes = ['reliability', 'photo', 'neutral'];
 function syncModes() {
   for (const mode of modes) {
@@ -2142,7 +2143,7 @@ async function openCaseVersion(version) {
     if (version.meshFile) await attachSurfaceMesh(version.meshFile);
     currentCloud.reconstruction = version.reconstruction;
     caseMessage('Saved result opened.');
-    document.querySelector('#review').scrollIntoView({ behavior: 'smooth' });
+    navigateTo('review');
   } catch (error) { caseMessage(error.message || 'Could not open the saved result.', true); }
 }
 
@@ -2291,6 +2292,48 @@ document.querySelector('#deleteCase').addEventListener('click', async () => {
     caseMessage('Saved case deleted.');
   } catch (error) { caseMessage(error.message || 'Could not delete the case.', true); }
 });
+const pageDetails = {
+  capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.'],
+  review: ['3D review', 'Inspect the reconstruction, calibrate its scale, and save the result or report.'],
+  cases: ['Case workspace', 'Find saved cases, reopen results, and manage case backups.'],
+};
+let currentPage = null;
+
+function pageFromHash() {
+  const route = location.hash.replace(/^#\/?/, '').toLowerCase();
+  if (Object.hasOwn(pageDetails, route)) return route;
+  return ({ captures: 'capture', workspace: 'capture', review: 'review', exports: 'review' })[route] || 'capture';
+}
+
+function renderPage(page) {
+  if (page === currentPage) return;
+  if (reviewPanel.classList.contains('expanded')) setViewerExpanded(false);
+  currentPage = page;
+  document.body.dataset.page = page;
+  document.querySelector('#pageTitle').textContent = pageDetails[page][0];
+  document.querySelector('#pageDescription').textContent = pageDetails[page][1];
+  document.title = 'TruVue — ' + pageDetails[page][0];
+  document.querySelectorAll('[data-page-link]').forEach(link => {
+    if (link.dataset.pageLink === page) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  });
+  window.scrollTo(0, 0);
+  if (page === 'review') requestAnimationFrame(() => {
+    resize();
+    if (currentCloud) fitScene();
+  });
+}
+
+function navigateTo(page) {
+  if (!Object.hasOwn(pageDetails, page)) return;
+  if (location.hash !== '#/' + page) history.pushState(null, '', '#/' + page);
+  renderPage(page);
+}
+
+window.addEventListener('hashchange', () => renderPage(pageFromHash()));
+window.addEventListener('popstate', () => renderPage(pageFromHash()));
+renderPage(pageFromHash());
+if (!location.hash) history.replaceState(null, '', '#/capture');
 refreshCases().catch(error => caseMessage(error.message || 'Browser storage is unavailable.', true));
 
 if (activeJob) reconnectReconstruction();

@@ -10,17 +10,17 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css?v=case-workspace-1" />
 </head>
-<body>
+<body data-page="capture">
   <div class="app-shell">
     <header class="topbar">
-      <a class="brand" href="#workspace"><span class="brand-mark" aria-hidden="true"></span> TruVue</a>
-      <nav aria-label="Workspace"><a href="#cases">Cases</a><a href="#review">Viewer</a><a href="#captures">Captures <span id="sceneNavCount">00</span></a><a href="#exports">Export</a></nav>
-      <button class="primary" id="newScene">+ Add photos</button>
+      <a class="brand" href="#/capture"><span class="brand-mark" aria-hidden="true"></span> TruVue</a>
+      <nav aria-label="Workspace"><a href="#/capture" data-page-link="capture">Reconstruct</a><a href="#/review" data-page-link="review">3D review</a><a href="#/cases" data-page-link="cases">Cases</a></nav>
+      <button class="primary" id="newScene">+ New reconstruction</button>
     </header>
     <main class="main" id="workspace">
       <section class="page-heading">
-        <h1>Reconstruction workspace</h1>
-        <p>Build and review 3D reconstructions for incident documentation and insurance purposes.</p>
+        <h1 id="pageTitle">Reconstruction workspace</h1>
+        <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p>
       </section>
       <section class="panel case-panel" id="cases" aria-labelledby="caseHeading">
         <div class="case-heading"><div><div class="section-kicker">CASE WORKSPACE</div><h2 id="caseHeading">Saved cases</h2></div><button class="view-tool" id="newCase" type="button">+ New case</button></div>
