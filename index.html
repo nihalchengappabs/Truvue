@@ -22,6 +22,10 @@
         <h1 id="pageTitle">Reconstruction workspace</h1>
         <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p>
       </section>
+      <div class="case-context" id="caseContext">
+        <span id="captureCaseLabel">No case selected</span>
+        <a href="#/cases">Manage cases →</a>
+      </div>
       <section class="panel case-panel" id="cases" aria-labelledby="caseHeading">
         <div class="case-heading"><div><div class="section-kicker">CASE WORKSPACE</div><h2 id="caseHeading">Saved cases</h2></div><button class="view-tool" id="newCase" type="button">+ New case</button></div>
         <p>Cases and files are saved in this browser on this device.</p>
@@ -33,7 +37,7 @@
         </form>
         <label class="case-search">Search cases<input id="caseSearch" type="search" placeholder="Name or reference" /></label>
         <div id="caseList" class="case-list"></div>
-        <div class="case-active"><span id="activeCaseLabel">No case open</span><div class="case-actions"><button class="view-tool" id="saveCase" type="button" disabled>Save current captures and result</button><button class="view-tool" id="exportCase" type="button" disabled>Export case</button><button class="view-tool" id="deleteCase" type="button" disabled>Delete case</button><button class="view-tool" id="importCase" type="button">Import case</button><input id="caseInput" type="file" accept=".truvuecase" hidden /></div></div>
+        <div class="case-active"><span id="activeCaseLabel">No case open</span><div class="case-actions"><button class="primary" id="caseReconstruct" type="button" disabled>Reconstruct in case</button><button class="view-tool" id="saveCase" type="button" disabled>Save current captures and result</button><button class="view-tool" id="exportCase" type="button" disabled>Export case</button><button class="view-tool" id="deleteCase" type="button" disabled>Delete case</button><button class="view-tool" id="importCase" type="button">Import case</button><input id="caseInput" type="file" accept=".truvuecase" hidden /></div></div>
         <p id="caseStatus" role="status"></p>
         <div id="caseVersions" class="case-versions"></div>
       </section>
@@ -45,7 +49,7 @@
           </div>
           <div class="viewer-stage" id="viewerStage" data-scored="false">
             <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Left-click a point to focus it. Right-drag to rotate around the focused point. Scroll to zoom."></canvas>
-            <div class="empty-view" id="emptyView"><span class="empty-crosshair" aria-hidden="true">⌖</span><b>No reconstruction loaded</b><p>Add overlapping photos to reconstruct a scene, or open an existing PLY or TruVue JSON file.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
+            <div class="empty-view" id="emptyView"><span class="empty-crosshair" aria-hidden="true">⌖</span><b>No reconstruction loaded</b><p>Open an existing 3D result or create one from overlapping captures.</p><button class="stage-import-button" id="stageImport">Import 3D result</button><a class="empty-capture-link" href="#/capture">Go to reconstruction →</a></div>
             <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div>
             <div class="scene-scale" id="sceneScale" hidden aria-label="Scale bar"><span class="scene-scale-label" id="sceneScaleLabel"></span><span class="scene-scale-line" id="sceneScaleLine"><i></i><i></i></span><small id="sceneScaleNote">Uncalibrated coordinate units</small></div>
             <div class="viewer-navigation" role="group" aria-label="3D navigation">

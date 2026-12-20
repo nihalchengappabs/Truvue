@@ -607,6 +607,7 @@ async function loadResult(file) {
     restoreScaleCalibration(file);
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
     navigateTo('review');
+    requestAnimationFrame(() => { resize(); fitScene(); });
     if (!reconstructionRunning) showToast('Point cloud loaded from the selected file.');
     return true;
   } catch (error) {
@@ -1555,6 +1556,7 @@ async function finishReconstruction(job, headers) {
   engineStatus.textContent = `Ready · ${Number(status.pointCount).toLocaleString()} dense points · ${registered}/${total} photos registered.${status.isolateForeground ? ' AI foreground isolation was used.' : ''}${coverageNote}`;
   engineStatus.dataset.outcome = 'success';
   // Keep the job in session storage so a refresh can reopen a finished result.
+  sessionStorage.setItem(activeJobStorageKey, JSON.stringify({ id: job.id, endpoint: job.endpoint, completed: true }));
   activeJob = null;
   showToast('Dense reconstruction loaded in TruVue.');
 }
@@ -1627,7 +1629,16 @@ resultInput.addEventListener('change', async event => {
   else if (file && activeJob && !reconstructionRunning) await loadResult(file);
 });
 
-document.querySelector('#newScene').addEventListener('click', () => navigateTo('capture'));
+document.querySelector('#newScene').addEventListener('click', () => {
+  if (reconstructionRunning || activeJob) {
+    navigateTo('capture');
+    showToast('Finish or reconnect to the current reconstruction first.');
+    return;
+  }
+  if (files.length && !confirm('Start a new reconstruction and clear the current capture selection?')) return;
+  if (files.length) document.querySelector('#clearFiles').click();
+  navigateTo('capture');
+});
 const modes = ['reliability', 'photo', 'neutral'];
 function syncModes() {
   for (const mode of modes) {
@@ -2074,7 +2085,9 @@ function renderCases() {
   }
   const active = caseRecords.find(item => item.id === activeCaseId);
   document.querySelector('#activeCaseLabel').textContent = active ? 'Open case · ' + active.name : 'No case open';
+  document.querySelector('#captureCaseLabel').textContent = active ? 'Saving to case · ' + active.name : 'No case selected · results can be saved without a case';
   saveCaseButton.disabled = !active;
+  document.querySelector('#caseReconstruct').disabled = !active;
   document.querySelector('#exportCase').disabled = !active;
   document.querySelector('#deleteCase').disabled = !active;
   caseVersions.replaceChildren();
@@ -2196,6 +2209,7 @@ caseForm.addEventListener('submit', async event => {
   } catch (error) { caseMessage(error.message || 'Could not create the case.', true); }
 });
 document.querySelector('#caseSearch').addEventListener('input', renderCases);
+document.querySelector('#caseReconstruct').addEventListener('click', () => navigateTo('capture'));
 saveCaseButton.addEventListener('click', async () => {
   try { await saveOpenCase({ includeResult: true }); }
   catch (error) { caseMessage(error.message || 'Could not save the case. Check browser storage space.', true); }
@@ -2320,7 +2334,6 @@ function renderPage(page) {
   window.scrollTo(0, 0);
   if (page === 'review') requestAnimationFrame(() => {
     resize();
-    if (currentCloud) fitScene();
   });
 }
 
@@ -2336,4 +2349,7 @@ renderPage(pageFromHash());
 if (!location.hash) history.replaceState(null, '', '#/capture');
 refreshCases().catch(error => caseMessage(error.message || 'Browser storage is unavailable.', true));
 
-if (activeJob) reconnectReconstruction();
+if (activeJob?.completed && currentPage !== 'review') {
+  activeJob = null;
+  updateReconstructionButton();
+} else if (activeJob) reconnectReconstruction();

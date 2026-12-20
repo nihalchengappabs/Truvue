@@ -64,6 +64,9 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 .main { max-width: 1800px; margin-inline: auto; padding: clamp(24px, 4vw, 48px) clamp(16px, 4vw, 60px) 44px; }
 .page-heading { margin-bottom: clamp(20px, 3vw, 34px); }
 .page-heading p { margin-top: 10px; max-width: 60ch; }
+.case-context { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; font-size: .9rem; }
+.case-context a { color: var(--accent); font-weight: 700; text-underline-offset: 3px; }
+body:not([data-page="capture"]) .case-context { display: none; }
 .case-panel { margin-bottom: 20px; display: grid; gap: 12px; }
 .case-heading, .case-active { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .case-form { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
@@ -183,6 +186,7 @@ body[data-page="cases"] .case-panel { max-width: 1100px; }
   color: var(--text); border-color: var(--action); font-weight: 800;
 }
 .stage-import-button:hover:not(:disabled) { background: var(--action-hover); border-color: var(--action-hover); }
+.empty-capture-link { pointer-events: auto; color: var(--viewport-muted); text-underline-offset: 3px; font-size: .9rem; }
 .viewer-stage :focus-visible { outline: 2px solid #d6edcb; outline-offset: 2px; }
 .mask-review-dialog { width: min(920px, calc(100vw - 28px)); max-width: none; max-height: calc(100dvh - 28px); padding: 0; border: 1px solid #bdc9bc; border-radius: 18px; background: #fffefa; color: #1e2924; box-shadow: 0 24px 90px #0008; }
 .mask-review-dialog::backdrop { background: #0c1712b8; backdrop-filter: blur(3px); }
@@ -304,6 +308,8 @@ summary { font-weight: 700; }
   .upload-panel { grid-row: span 2; }
 }
 @media (max-width: 620px) {
+  body[data-page="capture"] .right-column { grid-template-columns: 1fr; }
+  body[data-page="capture"] .upload-panel { grid-row: auto; }
   .topbar { flex-wrap: wrap; gap: 10px; }
   .topbar nav { order: 3; width: 100%; }
   .main { padding-top: 22px; }
