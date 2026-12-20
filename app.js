@@ -356,7 +356,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
   sceneFlipped = false;
   cloud.position.set(0, 0, 0);
   stage.dataset.focused = 'false';
-  document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
+  document.querySelector('#viewHint').textContent = 'Left-click to focus · right-drag to orbit · scroll to zoom';
   // New engine output is written Y-up. The saved Meadow benchmark predates
   // that conversion and needs a one-time half-turn to preserve its upright view.
   initialCloudRotation.set(0, 0, savedMeadow ? Math.PI : 0);
@@ -1693,7 +1693,7 @@ document.querySelector('#resetOrientation').addEventListener('click', () => {
   cloud.rotation.copy(initialCloudRotation);
   camera.up.set(0, 1, 0);
   stage.dataset.focused = 'false';
-  document.querySelector('#viewHint').textContent = 'Click or scroll over a point to focus · drag to orbit around it';
+  document.querySelector('#viewHint').textContent = 'Left-click to focus · right-drag to orbit · scroll to zoom';
   fitScene();
 });
 document.querySelector('#calibrateScale').addEventListener('click', event => {
@@ -1727,7 +1727,7 @@ function stopScaleCalibration() {
   const button = document.querySelector('#calibrateScale');
   button.classList.remove('selected');
   button.setAttribute('aria-pressed', 'false');
-  document.querySelector('#viewHint').textContent = 'Click a point to focus · drag to orbit · scroll to zoom';
+  document.querySelector('#viewHint').textContent = 'Left-click to focus · right-drag to orbit · scroll to zoom';
 }
 document.querySelector('#cancelCalibration').addEventListener('click', () => {
   calibrationDialog.close();
@@ -1907,15 +1907,20 @@ document.addEventListener('keydown', event => {
   }
 });
 
+canvas.addEventListener('contextmenu', event => {
+  if (currentCloud) event.preventDefault();
+});
 canvas.addEventListener('pointerdown', event => {
-  if (!currentCloud || event.button !== 0) return;
-  drag = { x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y, moved: false };
+  if (!currentCloud || drag || ![0, 2].includes(event.button)) return;
+  if (event.button === 2) event.preventDefault();
+  drag = { pointerId: event.pointerId, button: event.button, x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y, moved: false };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
-  if (!drag || !currentCloud) return;
+  if (!drag || event.pointerId !== drag.pointerId || !currentCloud) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
   if (Math.hypot(dx, dy) > 4) drag.moved = true;
+  if (!drag.moved) return;
   cloud.rotation.y = drag.ry + dx * 0.0055;
   cloud.rotation.x = clamp(drag.rx + dy * 0.0055, -1.3, 1.3);
   updateFocusedPivot();
@@ -1962,12 +1967,13 @@ function focusPointAt(event) {
   document.querySelector('#viewHint').textContent = 'Focused point · click or scroll over another point to refocus';
 }
 canvas.addEventListener('pointerup', event => {
-  if (!drag) return;
-  const clicked = !drag.moved;
+  if (!drag || event.pointerId !== drag.pointerId) return;
+  const clicked = drag.button === 0 && !drag.moved;
   drag = null;
   stage.classList.remove('is-dragging');
   if (clicked) focusPointAt(event);
 });
+canvas.addEventListener('pointercancel', () => { drag = null; stage.classList.remove('is-dragging'); });
 canvas.addEventListener('lostpointercapture', () => { drag = null; stage.classList.remove('is-dragging'); });
 function zoomView(factor) {
   camera.position.z = clamp(camera.position.z * factor, 0.25, 80);

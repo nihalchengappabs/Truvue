@@ -29,7 +29,7 @@
           <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">Reliability</button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">Neutral</button><button class="view-tool" id="flipScene" aria-pressed="false" title="Turn the scene upside down or upright">Flip scene</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button><button class="view-tool" id="calibrateScale" aria-pressed="false" title="Set real-world scale from a known measurement">Calibrate scale</button><button class="view-tool" id="focusView" aria-pressed="false">Expand viewer</button></div>
           </div>
           <div class="viewer-stage" id="viewerStage" data-scored="false">
-            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Click or scroll over a point to focus it, then drag to rotate around that point."></canvas>
+            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Left-click a point to focus it. Right-drag to rotate around the focused point. Scroll to zoom."></canvas>
             <div class="empty-view" id="emptyView"><span class="empty-crosshair" aria-hidden="true">⌖</span><b>No reconstruction loaded</b><p>Add overlapping photos to reconstruct a scene, or open an existing PLY or TruVue JSON file.</p><button class="stage-import-button" id="stageImport">Import 3D result</button></div>
             <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div>
             <div class="scene-scale" id="sceneScale" hidden aria-label="Scale bar"><span class="scene-scale-label" id="sceneScaleLabel"></span><span class="scene-scale-line" id="sceneScaleLine"><i></i><i></i></span><small id="sceneScaleNote">Uncalibrated coordinate units</small></div>
@@ -43,7 +43,7 @@
               <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button>
               <button type="button" id="resetOrientation" aria-label="Reset view and fit scene" title="Reset view and fit scene">⟳</button>
             </div>
-            <div class="stage-corner navigation-hint" id="viewHint">Click a point to focus · drag to orbit · scroll to zoom</div>
+            <div class="stage-corner navigation-hint" id="viewHint">Left-click to focus · right-drag to orbit · scroll to zoom</div>
             <div class="focus-reticle" id="focusReticle" aria-hidden="true"><span></span></div>
             <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span></span></div>
           </div>
