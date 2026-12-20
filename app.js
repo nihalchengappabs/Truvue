@@ -53,6 +53,8 @@ let previousResultVersion = null;
 let latestResultVersion = null;
 let calibratingScale = false;
 let calibrationPoints = [];
+let measuringDistance = false;
+let measurementPoints = [];
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
@@ -62,6 +64,8 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 renderer.setClearColor(0x000000, 0);
 const cloud = new THREE.Group();
 scene.add(cloud);
+const inspectionGroup = new THREE.Group();
+cloud.add(inspectionGroup);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x405448, 1.65));
 const surfaceLight = new THREE.DirectionalLight(0xffffff, 1.8);
 surfaceLight.position.set(3, 5, 6);
@@ -348,7 +352,7 @@ function normalizePointData(inputPositions, inputScores, scoreKind, unit, name, 
     positions[i + 1] = (keptPositions[i + 1] - centerY) * scale;
     positions[i + 2] = (keptPositions[i + 2] - centerZ) * scale;
   }
-  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, baseUnit: unit, scoreKind, center: [centerX, centerY, centerZ], scale, baseScale: scale, scaleCalibration: null };
+  currentCloud = { positions, rgb: keptRGB ? new Float32Array(keptRGB) : null, scores: keptScores ? new Float32Array(keptScores) : null, name, unit, baseUnit: unit, scoreKind, center: [centerX, centerY, centerZ], scale, baseScale: scale, scaleCalibration: null, inspection: { measurements: [], notes: '', snapshots: [] } };
   // The benchmarked Meadow export has its up direction close to negative Y.
   const savedMeadow = name === 'truvue_dense_confidence' && sourceCount === 58_280 && rgb && inputScores;
   camera.up.set(0, 1, 0);
@@ -605,6 +609,9 @@ async function loadResult(file) {
     currentCloud.sourceFile = file;
     currentCloud.sourceIdentity = await fingerprintFile(file);
     restoreScaleCalibration(file);
+    if (calibratingScale) stopScaleCalibration();
+    resetMeasurementSelection();
+    renderInspection();
     document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
     navigateTo('review');
     requestAnimationFrame(() => { resize(); fitScene(); });
@@ -1497,6 +1504,7 @@ async function finishReconstruction(job, headers) {
     file: currentCloud.sourceFile,
     meshFile: currentCloud.meshFile || null,
     reconstruction: currentCloud.reconstruction || null,
+    inspection: currentCloud.inspection ? { ...currentCloud.inspection, scaleCalibration: currentCloud.scaleCalibration } : null,
     name: currentCloud.name || currentCloud.sourceFile.name,
   } : null;
   await loadResult(resultFile);
@@ -1537,7 +1545,7 @@ async function finishReconstruction(job, headers) {
   }
   if (prior) {
     previousResultVersion = prior;
-    latestResultVersion = { file: resultFile, meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction, name: resultFile.name };
+    latestResultVersion = { file: resultFile, meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction, inspection: { ...currentCloud.inspection, scaleCalibration: currentCloud.scaleCalibration }, name: resultFile.name };
     const selector = document.querySelector('#resultVersion');
     selector.options[0].textContent = `New · ${latestResultVersion.name}`;
     selector.options[1].textContent = `Previous · ${previousResultVersion.name}`;
@@ -1716,6 +1724,7 @@ document.querySelector('#resetOrientation').addEventListener('click', () => {
 });
 document.querySelector('#calibrateScale').addEventListener('click', event => {
   if (!currentCloud) return;
+  resetMeasurementSelection();
   if (currentCloud.scaleCalibration) {
     const key = calibrationKey(currentCloud.sourceFile);
     if (key) {
@@ -1727,6 +1736,7 @@ document.querySelector('#calibrateScale').addEventListener('click', event => {
     syncModes();
     updateResultUI(currentCloud.name, currentCloud.positions.length / 3, currentCloud.unit, currentCloud.scoreKind);
     updateScaleBar();
+    renderInspection();
     showToast('Scale returned to the file coordinates.');
     return;
   }
@@ -1779,6 +1789,7 @@ calibrationForm.addEventListener('submit', event => {
   syncModes();
   updateResultUI(currentCloud.name, currentCloud.positions.length / 3, currentCloud.unit, currentCloud.scoreKind);
   updateScaleBar();
+  renderInspection();
   showToast(`Scale calibrated from ${length} ${unit}.`);
 });
 document.querySelector('#flipScene').addEventListener('click', event => {
@@ -1846,6 +1857,7 @@ document.querySelector('#resultVersion').addEventListener('change', async event 
     if (!await loadResult(version.file)) return;
     if (version.meshFile) await attachSurfaceMesh(version.meshFile);
     currentCloud.reconstruction = version.reconstruction;
+    restoreInspection(version.inspection);
     if (version === previousResultVersion) {
       document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Earlier 3D result restored. Your newer reconstruction remains available in the result version selector.';
     }
@@ -1879,6 +1891,8 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   latestResultVersion = null;
   document.querySelector('#resultVersionControl').hidden = true;
   currentCloud = null;
+  resetMeasurementSelection();
+  renderInspection();
   bandFilter.value = 'all';
   bandFilter.disabled = true;
   colorMode = "reliability";
@@ -1979,6 +1993,10 @@ function focusPointAt(event) {
     }
     return;
   }
+  if (measuringDistance) {
+    selectMeasurementPoint(new THREE.Vector3().fromArray(positions, nearestIndex));
+    return;
+  }
   focusPointLocal = new THREE.Vector3().fromArray(positions, nearestIndex);
   updateFocusedPivot();
   stage.dataset.focused = 'true';
@@ -1998,6 +2016,226 @@ function zoomView(factor) {
   updateScaleBar();
 }
 
+function measurementLength(measurement) {
+  if (!currentCloud?.scaleCalibration) return null;
+  return new THREE.Vector3().fromArray(measurement.start)
+    .distanceTo(new THREE.Vector3().fromArray(measurement.end)) * currentCloud.scale;
+}
+
+function measurementText(measurement) {
+  const length = measurementLength(measurement);
+  return length === null ? 'Scale not calibrated' : length.toLocaleString(undefined, { maximumFractionDigits: 3 }) + ' ' + currentCloud.unit;
+}
+
+function renderInspectionMarkers() {
+  for (const object of [...inspectionGroup.children]) {
+    inspectionGroup.remove(object);
+    object.geometry.dispose();
+    object.material.dispose();
+  }
+  if (!currentCloud) return;
+  function marker(point) {
+    const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false }));
+    sphere.position.fromArray(point);
+    sphere.renderOrder = 10;
+    inspectionGroup.add(sphere);
+  }
+  for (const measurement of currentCloud.inspection.measurements) {
+    marker(measurement.start);
+    marker(measurement.end);
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3().fromArray(measurement.start), new THREE.Vector3().fromArray(measurement.end),
+    ]), new THREE.LineBasicMaterial({ color: 0xffd166, depthTest: false }));
+    line.renderOrder = 9;
+    inspectionGroup.add(line);
+  }
+  if (measurementPoints.length) marker(measurementPoints[0].toArray());
+}
+
+function resetMeasurementSelection() {
+  measuringDistance = false;
+  measurementPoints = [];
+  document.querySelector('#measureDistance').textContent = 'Measure distance';
+  document.querySelector('#measureDistance').setAttribute('aria-pressed', 'false');
+  if (!calibratingScale) document.querySelector('#viewHint').textContent = 'Left-click to focus · right-drag to orbit · scroll to zoom';
+}
+
+function renderInspection() {
+  const inspection = currentCloud?.inspection;
+  const calibrated = Boolean(currentCloud?.scaleCalibration);
+  document.querySelector('#measureDistance').disabled = !calibrated;
+  document.querySelector('#captureView').disabled = !currentCloud;
+  document.querySelector('#inspectionNotes').disabled = !currentCloud;
+  document.querySelector('#inspectionNotes').value = inspection?.notes || '';
+  document.querySelector('#saveInspection').disabled = !currentCloud || !activeCaseId;
+  document.querySelector('#caseReport').disabled = !currentCloud || !activeCaseId;
+  document.querySelector('#measurementHelp').textContent = !currentCloud
+    ? 'Load a result and calibrate its scale to measure distances.'
+    : !calibrated ? 'Calibrate the scale using a known length before measuring.'
+    : 'Select two points on the original cloud to measure their straight-line distance.';
+  const list = document.querySelector('#measurementList');
+  list.replaceChildren();
+  (inspection?.measurements || []).forEach((measurement, index) => {
+    const row = document.createElement('div');
+    row.className = 'inspection-row';
+    const text = document.createElement('span');
+    text.textContent = measurement.label + ' · ' + measurementText(measurement) + (measurement.note ? ' · ' + measurement.note : '');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'text-button';
+    remove.textContent = 'Remove';
+    remove.addEventListener('click', () => { inspection.measurements.splice(index, 1); renderInspection(); });
+    row.append(text, remove);
+    list.append(row);
+  });
+  const snapshots = document.querySelector('#snapshotList');
+  snapshots.replaceChildren();
+  (inspection?.snapshots || []).forEach((snapshot, index) => {
+    const row = document.createElement('div');
+    row.className = 'inspection-row';
+    const label = document.createElement('span');
+    label.textContent = 'Captured view ' + (index + 1);
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'text-button';
+    remove.textContent = 'Remove';
+    remove.addEventListener('click', () => { inspection.snapshots.splice(index, 1); renderInspection(); });
+    row.append(label, remove);
+    snapshots.append(row);
+  });
+  renderInspectionMarkers();
+}
+
+function selectMeasurementPoint(point) {
+  if (measurementPoints.length && measurementPoints[0].distanceTo(point) < 1e-8) {
+    document.querySelector('#viewHint').textContent = 'Choose a different point for the second end';
+    return;
+  }
+  measurementPoints.push(point);
+  renderInspectionMarkers();
+  if (measurementPoints.length === 1) {
+    document.querySelector('#viewHint').textContent = 'First point selected · click the second point';
+    return;
+  }
+  const measurement = { start: measurementPoints[0].toArray(), end: measurementPoints[1].toArray() };
+  document.querySelector('#measurementValue').textContent = measurementText(measurement);
+  document.querySelector('#measurementDialog').showModal();
+  document.querySelector('#measurementLabel').focus();
+}
+
+document.querySelector('#measureDistance').addEventListener('click', () => {
+  if (!currentCloud?.scaleCalibration) return;
+  if (measuringDistance) { resetMeasurementSelection(); renderInspectionMarkers(); return; }
+  if (calibratingScale) stopScaleCalibration();
+  if (displayMode === 'surface') {
+    geometryMode.value = 'points';
+    geometryMode.dispatchEvent(new Event('change'));
+  }
+  measuringDistance = true;
+  document.querySelector('#measureDistance').textContent = 'Cancel measurement';
+  document.querySelector('#measureDistance').setAttribute('aria-pressed', 'true');
+  document.querySelector('#viewHint').textContent = 'Click the first point of the distance';
+  canvas.focus();
+});
+const measurementDialog = document.querySelector('#measurementDialog');
+function closeMeasurement() {
+  measurementDialog.close();
+  document.querySelector('#measurementForm').reset();
+  resetMeasurementSelection();
+  renderInspectionMarkers();
+}
+document.querySelector('#cancelMeasurement').addEventListener('click', closeMeasurement);
+measurementDialog.addEventListener('cancel', event => { event.preventDefault(); closeMeasurement(); });
+document.querySelector('#measurementForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const label = document.querySelector('#measurementLabel').value.trim();
+  if (!currentCloud || measurementPoints.length !== 2 || !label) return;
+  if (measurementPoints[0].distanceTo(measurementPoints[1]) < 1e-8) return;
+  currentCloud.inspection.measurements.push({
+    start: measurementPoints[0].toArray(), end: measurementPoints[1].toArray(),
+    label, note: document.querySelector('#measurementNote').value.trim(),
+  });
+  closeMeasurement();
+  renderInspection();
+});
+document.querySelector('#inspectionNotes').addEventListener('input', event => {
+  if (currentCloud) currentCloud.inspection.notes = event.target.value;
+});
+function captureInspectionImage() {
+  renderer.render(scene, camera);
+  const image = document.createElement('canvas');
+  image.width = canvas.width;
+  image.height = canvas.height;
+  const context = image.getContext('2d');
+  context.fillStyle = '#101f19';
+  context.fillRect(0, 0, image.width, image.height);
+  context.drawImage(canvas, 0, 0);
+  return new Promise((resolve, reject) => image.toBlob(blob => blob ? resolve(blob) : reject(new Error('Could not capture the viewer.')), 'image/png'));
+}
+document.querySelector('#captureView').addEventListener('click', async () => {
+  const target = currentCloud;
+  if (!target) return;
+  try {
+    const image = await captureInspectionImage();
+    if (currentCloud !== target) return;
+    target.inspection.snapshots.push(image);
+    renderInspection();
+    document.querySelector('#inspectionStatus').textContent = 'View captured. Save the inspection to keep it with the case.';
+  } catch (error) { document.querySelector('#inspectionStatus').textContent = error.message; }
+});
+
+function inspectionMessage(message) {
+  document.querySelector('#inspectionStatus').textContent = message;
+}
+document.querySelector('#saveInspection').addEventListener('click', async () => {
+  try {
+    await saveOpenCase({ includeResult: true });
+    inspectionMessage('Inspection saved to the open case.');
+  } catch (error) { inspectionMessage(error.message || 'Could not save the inspection.'); }
+});
+
+function imageDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('Could not read a captured view.'));
+    reader.readAsDataURL(blob);
+  });
+}
+document.querySelector('#caseReport').addEventListener('click', async () => {
+  if (!currentCloud || !activeCaseId) return;
+  try {
+    if (!currentCloud.inspection.snapshots.length) currentCloud.inspection.snapshots.push(await captureInspectionImage());
+    await saveOpenCase({ includeResult: true });
+    const record = await caseDatabaseAction('get', activeCaseId);
+    const inspection = currentCloud.inspection;
+    const images = await Promise.all(inspection.snapshots.map(imageDataUrl));
+    const escape = value => escapeHtml(String(value ?? ''));
+    const measurements = inspection.measurements.map(item =>
+      '<tr><td>' + escape(item.label) + '</td><td>' + escape(measurementText(item)) + '</td><td>' + escape(item.note) + '</td></tr>').join('');
+    const html = '<!doctype html><html lang="en"><meta charset="utf-8"><title>TruVue case report</title>' +
+      '<style>body{font:16px system-ui;max-width:900px;margin:40px auto;padding:0 20px;color:#192c24}h1,h2{color:#17392d}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ccd6cc;padding:8px;text-align:left}img{max-width:100%;height:auto}figure{margin:20px 0;break-inside:avoid}p{white-space:pre-wrap}@media print{body{margin:0}}</style>' +
+      '<h1>TruVue case report</h1><p>Case: ' + escape(record.name) + '\nReference: ' + escape(record.reference || '—') +
+      '\nCase date: ' + escape(record.date) + '\nGenerated: ' + escape(new Date().toISOString()) +
+      '\nResult: ' + escape(currentCloud.name) +
+      (currentCloud.reconstruction?.mode ? '\nReconstruction mode: ' + escape(currentCloud.reconstruction.mode) : '') +
+      '</p><h2>Scale</h2><p>' +
+      escape(currentCloud.scaleCalibration ? 'Calibrated using a known ' + currentCloud.scaleCalibration.length + ' ' + currentCloud.unit + ' length.' : 'Uncalibrated. Distance measurements are unavailable.') +
+      '</p><h2>Measurements</h2>' + (measurements ? '<table><tr><th>Label</th><th>Distance</th><th>Note</th></tr>' + measurements + '</table>' : '<p>No measurements recorded.</p>') +
+      '<h2>Inspection notes</h2><p>' + escape(inspection.notes || 'No notes recorded.') + '</p><h2>Captured views</h2>' +
+      images.map((url, index) => '<figure><img alt="Captured view ' + (index + 1) + '" src="' + url + '"><figcaption>View ' + (index + 1) + '</figcaption></figure>').join('') +
+      '<p>Distances are straight-line estimates from the reconstructed model. Their accuracy depends on reconstruction quality and scale calibration.</p></html>';
+    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = record.name.replace(/[^a-z0-9_-]+/gi, '_') + '-report.html';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    inspectionMessage('Case report downloaded. Open it in your browser to print or save as PDF.');
+  } catch (error) { inspectionMessage(error.message || 'Could not create the report.'); }
+});
+
 canvas.addEventListener('keydown', event => {
   if (!currentCloud) return;
   switch (event.key) {
@@ -2016,7 +2254,7 @@ canvas.addEventListener('keydown', event => {
 canvas.addEventListener('wheel', event => {
   if (!currentCloud) return;
   event.preventDefault();
-  if (!calibratingScale) focusPointAt(event);
+  if (!calibratingScale && !measuringDistance) focusPointAt(event);
   const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stage.clientHeight : 1;
   zoomView(Math.exp(clamp(event.deltaY * unit * 0.001, -0.35, 0.35)));
 }, { passive: false });
@@ -2090,6 +2328,7 @@ function renderCases() {
   document.querySelector('#caseReconstruct').disabled = !active;
   document.querySelector('#exportCase').disabled = !active;
   document.querySelector('#deleteCase').disabled = !active;
+  renderInspection();
   caseVersions.replaceChildren();
   if (active) {
     for (const version of [...active.versions].reverse()) {
@@ -2134,11 +2373,20 @@ async function saveOpenCase({ includeResult = false, automatic = false } = {}) {
   if (files.length || !automatic) Object.assign(record, storedCaptures());
   if (includeResult && currentCloud?.sourceFile) {
     const identity = currentCloud.sourceIdentity || await fingerprintFile(currentCloud.sourceFile);
-    if (!record.versions.some(version => version.identity === identity)) {
+    const existing = record.versions.find(version => version.identity === identity);
+    const inspection = {
+      measurements: currentCloud.inspection.measurements,
+      notes: currentCloud.inspection.notes,
+      snapshots: currentCloud.inspection.snapshots,
+      scaleCalibration: currentCloud.scaleCalibration,
+    };
+    if (existing) {
+      existing.inspection = inspection;
+    } else {
       record.versions.push({
         identity, label: 'result ' + (record.versions.length + 1),
         savedAt: new Date().toISOString(), file: currentCloud.sourceFile,
-        meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction || null,
+        meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction || null, inspection,
       });
     }
   }
@@ -2155,9 +2403,26 @@ async function openCaseVersion(version) {
     if (!await loadResult(file)) return;
     if (version.meshFile) await attachSurfaceMesh(version.meshFile);
     currentCloud.reconstruction = version.reconstruction;
+    restoreInspection(version.inspection);
     caseMessage('Saved result opened.');
     navigateTo('review');
   } catch (error) { caseMessage(error.message || 'Could not open the saved result.', true); }
+}
+
+function restoreInspection(saved) {
+  if (!currentCloud || !saved) return;
+  currentCloud.inspection = {
+    measurements: saved.measurements || [], notes: saved.notes || '', snapshots: saved.snapshots || [],
+  };
+  const calibration = saved.scaleCalibration;
+  if (calibration?.length > 0 && calibration.normalizedDistance > 0) {
+    currentCloud.scaleCalibration = calibration;
+    currentCloud.scale = calibration.length / calibration.normalizedDistance;
+    currentCloud.unit = calibration.unit;
+  }
+  syncModes();
+  updateScaleBar();
+  renderInspection();
 }
 
 async function openSavedCase(id) {
@@ -2231,6 +2496,7 @@ function archiveCase(record) {
     videos: record.videos.map(([id, file]) => [id, addFile(file)]),
     versions: record.versions.map(version => ({
       ...version, file: addFile(version.file), meshFile: addFile(version.meshFile),
+      inspection: version.inspection ? { ...version.inspection, snapshots: (version.inspection.snapshots || []).map(addFile) } : null,
     })),
     blobs: blobs.map(({ name, type, size }) => ({ name, type, size })),
   };
@@ -2267,7 +2533,10 @@ async function readCaseArchive(file) {
     date: String(header.date || ''), updatedAt: new Date().toISOString(),
     captures: header.captures.map(capture => ({ ...capture, file: getFile(capture.file) })),
     videos: header.videos.map(([id, index]) => [id, getFile(index)]),
-    versions: header.versions.map(version => ({ ...version, file: getFile(version.file), meshFile: getFile(version.meshFile, true) })),
+    versions: header.versions.map(version => ({
+      ...version, file: getFile(version.file), meshFile: getFile(version.meshFile, true),
+      inspection: version.inspection ? { ...version.inspection, snapshots: (version.inspection.snapshots || []).map(index => getFile(index)) } : null,
+    })),
   };
 }
 
