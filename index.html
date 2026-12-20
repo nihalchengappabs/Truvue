@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=case-workspace-1" />
+  <link rel="stylesheet" href="style.css?v=cloud-cases-1" />
 </head>
 <body data-page="capture">
   <div class="app-shell">
@@ -40,6 +40,17 @@
         <div class="case-active"><span id="activeCaseLabel">No case open</span><div class="case-actions"><button class="primary" id="caseReconstruct" type="button" disabled>Reconstruct in case</button><button class="view-tool" id="saveCase" type="button" disabled>Save current captures and result</button><button class="view-tool" id="exportCase" type="button" disabled>Export case</button><button class="view-tool" id="deleteCase" type="button" disabled>Delete case</button><button class="view-tool" id="importCase" type="button">Import case</button><input id="caseInput" type="file" accept=".truvuecase" hidden /></div></div>
         <p id="caseStatus" role="status"></p>
         <div id="caseVersions" class="case-versions"></div>
+        <details class="cloud-panel">
+          <summary>Cloud cases</summary>
+          <p>Copy saved cases between this browser and the cloud workspace.</p>
+          <div class="case-form">
+            <label>Cloud service URL<input id="cloudUrl" type="url" placeholder="http://127.0.0.1:8000" /></label>
+            <label>Workspace key<input id="cloudKey" type="password" autocomplete="off" placeholder="Engine session key" /></label>
+          </div>
+          <div class="case-actions"><button class="view-tool" id="listCloudCases" type="button">Refresh cloud cases</button><button class="view-tool" id="uploadCloudCase" type="button" disabled>Upload saved case</button></div>
+          <div id="cloudCaseList" class="case-list"></div>
+          <p id="cloudStatus" role="status"></p>
+        </details>
       </section>
       <section class="content-grid">
         <article class="panel viewer-panel" id="review">
@@ -204,6 +215,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=case-workspace-1"></script>
+  <script type="module" src="app.js?v=cloud-cases-1"></script>
 </body>
 </html>

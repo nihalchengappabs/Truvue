@@ -85,6 +85,10 @@ body:not([data-page="capture"]) .case-context { display: none; }
 .inspection-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; background: var(--surface); border-radius: 8px; overflow-wrap: anywhere; }
 #inspectionStatus { font-size: .88rem; }
 #caseStatus { font-size: .88rem; }
+.cloud-panel { border-top: 1px solid var(--border); padding-top: 12px; display: grid; gap: 10px; }
+.cloud-panel[open] > * + * { margin-top: 10px; }
+.cloud-panel summary { font-weight: 700; }
+#cloudStatus { font-size: .88rem; }
 .content-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(275px, 330px); align-items: start; gap: 20px; }
 body[data-page="capture"] .case-panel,
 body[data-page="capture"] .viewer-panel,

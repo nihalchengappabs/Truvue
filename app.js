@@ -2328,6 +2328,7 @@ function renderCases() {
   document.querySelector('#caseReconstruct').disabled = !active;
   document.querySelector('#exportCase').disabled = !active;
   document.querySelector('#deleteCase').disabled = !active;
+  document.querySelector('#uploadCloudCase').disabled = !active;
   renderInspection();
   caseVersions.replaceChildren();
   if (active) {
@@ -2574,6 +2575,89 @@ document.querySelector('#deleteCase').addEventListener('click', async () => {
     await refreshCases();
     caseMessage('Saved case deleted.');
   } catch (error) { caseMessage(error.message || 'Could not delete the case.', true); }
+});
+
+function cloudConnection() {
+  const raw = document.querySelector('#cloudUrl').value.trim();
+  const key = document.querySelector('#cloudKey').value.trim();
+  let url;
+  try { url = new URL(raw); } catch { throw new Error('Enter the cloud service URL.'); }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !(local && url.protocol === 'http:')) || url.username || url.password || url.search || url.hash || !key) {
+    throw new Error('Enter the cloud service URL and workspace key.');
+  }
+  return { url: url.href.replace(/\/+$/, ''), headers: { Authorization: 'Bearer ' + key } };
+}
+
+function cloudMessage(message) {
+  document.querySelector('#cloudStatus').textContent = message;
+}
+
+async function cloudRequest(path, options = {}) {
+  const connection = cloudConnection();
+  const response = await fetch(connection.url + path, {
+    ...options, headers: { ...connection.headers, ...(options.headers || {}) },
+  });
+  if (!response.ok) throw new Error(await responseError(response));
+  return response;
+}
+
+async function refreshCloudCases() {
+  cloudMessage('Loading cloud cases…');
+  const records = await (await cloudRequest('/cloud/cases')).json();
+  const list = document.querySelector('#cloudCaseList');
+  list.replaceChildren();
+  for (const record of records) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'view-tool case-item';
+    button.textContent = 'Download ' + record.name + (record.reference ? ' · ' + record.reference : '');
+    button.addEventListener('click', async () => {
+      try {
+        const existing = await caseDatabaseAction('get', record.id);
+        if (existing && !confirm('Replace the local saved copy of this case with the cloud copy?')) return;
+        cloudMessage('Downloading case…');
+        const response = await cloudRequest('/cloud/cases/' + encodeURIComponent(record.id) + '/archive');
+        const file = new File([await response.blob()], 'cloud.truvuecase');
+        const imported = await readCaseArchive(file);
+        imported.id = record.id;
+        await caseDatabaseAction('put', imported);
+        await refreshCases();
+        cloudMessage('Downloaded to this browser. Select the case in Saved cases to open it.');
+      } catch (error) { cloudMessage(error.message || 'Could not download the case.'); }
+    });
+    list.append(button);
+  }
+  cloudMessage(records.length ? records.length + ' cloud case(s).' : 'No cloud cases yet.');
+}
+
+document.querySelector('#listCloudCases').addEventListener('click', () => {
+  refreshCloudCases().catch(error => cloudMessage(error.message || 'Could not list cloud cases.'));
+});
+document.querySelector('#uploadCloudCase').addEventListener('click', async () => {
+  if (!activeCaseId) return;
+  try {
+    const record = await caseDatabaseAction('get', activeCaseId);
+    if (!record) throw new Error('The saved case was not found.');
+    if (!confirm('Upload the last saved copy of this case? An existing cloud copy will be replaced.')) return;
+    const metadata = {
+      captureCount: record.captures.length,
+      videoCount: record.videos.length,
+      versions: record.versions.map(version => ({
+        label: version.label, savedAt: version.savedAt, reconstruction: version.reconstruction,
+        measurements: version.inspection?.measurements || [],
+        notes: version.inspection?.notes || '', scaleCalibration: version.inspection?.scaleCalibration || null,
+        screenshotCount: version.inspection?.snapshots?.length || 0,
+      })),
+    };
+    const form = new FormData();
+    form.append('archive', archiveCase(record), 'case.truvuecase');
+    form.append('details', JSON.stringify({ name: record.name, reference: record.reference, date: record.date, metadata }));
+    cloudMessage('Uploading saved case…');
+    await cloudRequest('/cloud/cases/' + encodeURIComponent(record.id), { method: 'PUT', body: form });
+    await refreshCloudCases();
+    cloudMessage('Saved case uploaded to the cloud.');
+  } catch (error) { cloudMessage(error.message || 'Could not upload the case.'); }
 });
 const pageDetails = {
   capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.'],

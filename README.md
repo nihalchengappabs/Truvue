@@ -27,6 +27,8 @@ The pages have linkable routes ending in `#/capture`, `#/review`, and `#/cases`.
 
 To start a case workflow, open **Cases**, create or select a case, and choose **Reconstruct in case**. Completed results are saved to that case while it is open.
 
+For shared cloud copies, see [Cloud cases](backend/CLOUD_CASES.md) for the Supabase and R2 setup and the case transfer workflow.
+
 ## Measure and report an inspection
 
 Open a result in **3D review**. Choose **Calibrate scale**, select two points on a known length, and enter the measured length and unit. Then choose **Measure distance**, click two points on the original cloud, and enter a label and optional note. The displayed distance is the straight line between the selected 3D points. It depends on the quality of the reconstruction and reference measurement.
