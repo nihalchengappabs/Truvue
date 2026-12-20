@@ -8,19 +8,34 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=video-frame-selection-1" />
+  <link rel="stylesheet" href="style.css?v=case-workspace-1" />
 </head>
 <body>
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#workspace"><span class="brand-mark" aria-hidden="true"></span> TruVue</a>
-      <nav aria-label="Workspace"><a href="#review">Viewer</a><a href="#captures">Captures <span id="sceneNavCount">00</span></a><a href="#exports">Export</a></nav>
+      <nav aria-label="Workspace"><a href="#cases">Cases</a><a href="#review">Viewer</a><a href="#captures">Captures <span id="sceneNavCount">00</span></a><a href="#exports">Export</a></nav>
       <button class="primary" id="newScene">+ Add photos</button>
     </header>
     <main class="main" id="workspace">
       <section class="page-heading">
         <h1>Reconstruction workspace</h1>
         <p>Build and review 3D reconstructions for incident documentation and insurance purposes.</p>
+      </section>
+      <section class="panel case-panel" id="cases" aria-labelledby="caseHeading">
+        <div class="case-heading"><div><div class="section-kicker">CASE WORKSPACE</div><h2 id="caseHeading">Saved cases</h2></div><button class="view-tool" id="newCase" type="button">+ New case</button></div>
+        <p>Cases and files are saved in this browser on this device.</p>
+        <form id="caseForm" class="case-form" hidden>
+          <label>Case name<input id="caseName" required maxlength="120" placeholder="Vehicle inspection" /></label>
+          <label>Reference<input id="caseReference" maxlength="80" placeholder="Optional reference" /></label>
+          <label>Date<input id="caseDate" type="date" required /></label>
+          <button class="primary" type="submit">Create case</button><button class="view-tool" id="cancelCase" type="button">Cancel</button>
+        </form>
+        <label class="case-search">Search cases<input id="caseSearch" type="search" placeholder="Name or reference" /></label>
+        <div id="caseList" class="case-list"></div>
+        <div class="case-active"><span id="activeCaseLabel">No case open</span><div class="case-actions"><button class="view-tool" id="saveCase" type="button" disabled>Save current captures and result</button><button class="view-tool" id="exportCase" type="button" disabled>Export case</button><button class="view-tool" id="deleteCase" type="button" disabled>Delete case</button><button class="view-tool" id="importCase" type="button">Import case</button><input id="caseInput" type="file" accept=".truvuecase" hidden /></div></div>
+        <p id="caseStatus" role="status"></p>
+        <div id="caseVersions" class="case-versions"></div>
       </section>
       <section class="content-grid">
         <article class="panel viewer-panel" id="review">
@@ -166,6 +181,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=video-frame-selection-1"></script>
+  <script type="module" src="app.js?v=case-workspace-1"></script>
 </body>
 </html>

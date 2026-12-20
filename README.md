@@ -19,6 +19,12 @@ If the notebook fails to print a link, check its GPU and tunnel output. If the r
 
 The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is needed for the 3D library.
 
+## Case workspace
+
+Choose **New case**, enter a name, optional reference, and date, then select the case. Add captures and reconstruct as usual. Completed results are saved as versions in the open case. Use **Save current captures and result** to save staged captures or an imported result. Search by name or reference and select a case to reopen its captures and latest result. Select a saved result button to open an earlier version.
+
+Cases, original photos and videos, and result files are stored in the current browser's IndexedDB for this site address. They do not sync between devices or addresses. Browser storage can be cleared or evicted, and a new Colab tunnel address has a separate store. Use **Export case** to download a `.truvuecase` backup, then **Import case** at another address or device to restore a copy. Export includes the last saved state, so save changes first. **Delete case** removes the local saved copy after confirmation.
+
 ## Choose a reconstruction mode
 
 | Mode | Use it for | Dense settings |

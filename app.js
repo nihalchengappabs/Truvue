@@ -845,6 +845,7 @@ async function extractVideoFrames(file) {
       time: frame.time,
       sharpness: frame.sharpness,
       sourceVideo: file.name,
+      sourceVideoFile: file,
       thumbnailUrl: URL.createObjectURL(frame.blob),
       selected: true,
     }));
@@ -916,6 +917,7 @@ document.querySelector('#addSelectedFrames').addEventListener('click', () => {
     url: candidate.thumbnailUrl,
     captureSource: 'video',
     sourceVideo: candidate.sourceVideo,
+    sourceVideoFile: candidate.sourceVideoFile,
     frameTimeSeconds: Number(candidate.time.toFixed(3)),
     selectionSharpness: Number(candidate.sharpness.toFixed(3)),
     selectionMethod: 'browser-sharpness-and-image-change-review',
@@ -1527,6 +1529,10 @@ async function finishReconstruction(job, headers) {
       ...(capture.selectionMethod ? { selectionMethod: capture.selectionMethod } : {}),
     })),
   };
+  if (activeCaseId) {
+    try { await saveOpenCase({ includeResult: true, automatic: true }); }
+    catch (error) { caseMessage('Result opened, but case saving failed. Check browser storage space. ' + (error.message || ''), true); }
+  }
   if (prior) {
     previousResultVersion = prior;
     latestResultVersion = { file: resultFile, meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction, name: resultFile.name };
@@ -2004,5 +2010,287 @@ canvas.addEventListener('wheel', event => {
 }, { passive: false });
 
 resize();
+
+// Cases are stored in the browser database, including the actual file contents.
+let activeCaseId = null;
+let caseRecords = [];
+const caseStatus = document.querySelector('#caseStatus');
+const caseForm = document.querySelector('#caseForm');
+const caseList = document.querySelector('#caseList');
+const caseVersions = document.querySelector('#caseVersions');
+const saveCaseButton = document.querySelector('#saveCase');
+
+function openCaseDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) return reject(new Error('Browser storage is unavailable.'));
+    const request = indexedDB.open('truvue-cases', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('cases', { keyPath: 'id' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(new Error('Close other TruVue tabs and retry.'));
+  });
+}
+
+async function caseDatabaseAction(action, value) {
+  const db = await openCaseDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('cases', ['put', 'delete'].includes(action) ? 'readwrite' : 'readonly');
+    const store = transaction.objectStore('cases');
+    const request = action === 'put' ? store.put(value) : action === 'delete' ? store.delete(value) : action === 'get' ? store.get(value) : store.getAll();
+    let result;
+    request.onsuccess = () => { result = request.result; };
+    transaction.oncomplete = () => { db.close(); resolve(result); };
+    transaction.onerror = () => { db.close(); reject(transaction.error || request.error); };
+    transaction.onabort = () => { db.close(); reject(transaction.error || new Error('Storage operation canceled.')); };
+  });
+}
+
+function caseMessage(message, error = false) {
+  caseStatus.textContent = message;
+  caseStatus.style.color = error ? 'var(--danger)' : 'var(--muted)';
+}
+
+function renderCases() {
+  const query = document.querySelector('#caseSearch').value.trim().toLowerCase();
+  const matching = caseRecords.filter(item => (item.name + ' ' + item.reference).toLowerCase().includes(query));
+  caseList.replaceChildren();
+  if (!matching.length) {
+    const note = document.createElement('small');
+    note.textContent = query ? 'No matching cases.' : 'No saved cases yet.';
+    caseList.append(note);
+  }
+  for (const item of matching) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'view-tool case-item' + (item.id === activeCaseId ? ' selected' : '');
+    const title = document.createElement('b');
+    title.textContent = item.name;
+    const detail = document.createElement('small');
+    detail.textContent = [item.reference, item.date, item.versions.length + ' result(s)'].filter(Boolean).join(' · ');
+    button.append(title, detail);
+    button.addEventListener('click', () => openSavedCase(item.id));
+    caseList.append(button);
+  }
+  const active = caseRecords.find(item => item.id === activeCaseId);
+  document.querySelector('#activeCaseLabel').textContent = active ? 'Open case · ' + active.name : 'No case open';
+  saveCaseButton.disabled = !active;
+  document.querySelector('#exportCase').disabled = !active;
+  document.querySelector('#deleteCase').disabled = !active;
+  caseVersions.replaceChildren();
+  if (active) {
+    for (const version of [...active.versions].reverse()) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'view-tool';
+      button.textContent = 'Open ' + version.label;
+      button.addEventListener('click', () => openCaseVersion(version));
+      caseVersions.append(button);
+    }
+  }
+}
+
+async function refreshCases() {
+  caseRecords = (await caseDatabaseAction('all')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  renderCases();
+}
+
+function storedCaptures() {
+  const videos = new Map();
+  const captures = files.map(item => {
+    let videoId;
+    if (item.sourceVideoFile) {
+      const video = item.sourceVideoFile;
+      videoId = [video.name, video.size, video.lastModified].join('|');
+      videos.set(videoId, video);
+    }
+    return {
+      file: item.file, name: item.name, type: item.type, size: item.size,
+      captureSource: item.captureSource || 'photo', sourceVideo: item.sourceVideo,
+      frameTimeSeconds: item.frameTimeSeconds, selectionSharpness: item.selectionSharpness,
+      selectionMethod: item.selectionMethod, videoId,
+    };
+  });
+  return { captures, videos: [...videos.entries()] };
+}
+
+async function saveOpenCase({ includeResult = false, automatic = false } = {}) {
+  if (!activeCaseId) return;
+  const record = await caseDatabaseAction('get', activeCaseId);
+  if (!record) throw new Error('This case is no longer available.');
+  if (files.length || !automatic) Object.assign(record, storedCaptures());
+  if (includeResult && currentCloud?.sourceFile) {
+    const identity = currentCloud.sourceIdentity || await fingerprintFile(currentCloud.sourceFile);
+    if (!record.versions.some(version => version.identity === identity)) {
+      record.versions.push({
+        identity, label: 'result ' + (record.versions.length + 1),
+        savedAt: new Date().toISOString(), file: currentCloud.sourceFile,
+        meshFile: currentCloud.meshFile || null, reconstruction: currentCloud.reconstruction || null,
+      });
+    }
+  }
+  record.updatedAt = new Date().toISOString();
+  await caseDatabaseAction('put', record);
+  await refreshCases();
+  caseMessage('Saved in this browser.');
+}
+
+async function openCaseVersion(version) {
+  if (reconstructionRunning) return caseMessage('Wait for reconstruction to finish first.', true);
+  try {
+    const file = new File([version.file], version.file.name || 'saved-result.ply', { type: version.file.type });
+    if (!await loadResult(file)) return;
+    if (version.meshFile) await attachSurfaceMesh(version.meshFile);
+    currentCloud.reconstruction = version.reconstruction;
+    caseMessage('Saved result opened.');
+    document.querySelector('#review').scrollIntoView({ behavior: 'smooth' });
+  } catch (error) { caseMessage(error.message || 'Could not open the saved result.', true); }
+}
+
+async function openSavedCase(id) {
+  if (reconstructionRunning) return caseMessage('Wait for reconstruction to finish first.', true);
+  if (files.length && !confirm('Opening this case replaces the current capture selection. Continue?')) return;
+  try {
+    const record = await caseDatabaseAction('get', id);
+    if (!record) throw new Error('This case is no longer available.');
+    const videos = new Map(record.videos || []);
+    files.splice(0).forEach(item => URL.revokeObjectURL(item.url));
+    for (const capture of record.captures || []) {
+      const file = new File([capture.file], capture.name, { type: capture.type });
+      files.push({ ...capture, file, sourceVideoFile: videos.get(capture.videoId), url: URL.createObjectURL(file) });
+    }
+    updateCaptureList();
+    activeCaseId = id;
+    renderCases();
+    if (record.versions.length) await openCaseVersion(record.versions.at(-1));
+    else if (currentCloud) document.querySelector('#clearResult').click();
+    caseMessage('Case opened.');
+  } catch (error) { caseMessage(error.message || 'Could not open the case.', true); }
+}
+
+document.querySelector('#newCase').addEventListener('click', () => {
+  if (reconstructionRunning) return caseMessage('Wait for reconstruction to finish first.', true);
+  caseForm.hidden = false;
+  const today = new Date();
+  document.querySelector('#caseDate').value = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
+  document.querySelector('#caseName').focus();
+});
+document.querySelector('#cancelCase').addEventListener('click', () => { caseForm.hidden = true; caseForm.reset(); });
+caseForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (reconstructionRunning) return caseMessage('Wait for reconstruction to finish first.', true);
+  const name = document.querySelector('#caseName').value.trim();
+  if (!name) return caseMessage('Enter a case name.', true);
+  const record = {
+    id: globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2), name, reference: document.querySelector('#caseReference').value.trim(),
+    date: document.querySelector('#caseDate').value, updatedAt: new Date().toISOString(),
+    captures: [], videos: [], versions: [],
+  };
+  try {
+    await caseDatabaseAction('put', record);
+    activeCaseId = record.id;
+    await refreshCases();
+    caseForm.reset();
+    caseForm.hidden = true;
+    caseMessage('Case created. Save captures or run a reconstruction to add a result.');
+  } catch (error) { caseMessage(error.message || 'Could not create the case.', true); }
+});
+document.querySelector('#caseSearch').addEventListener('input', renderCases);
+saveCaseButton.addEventListener('click', async () => {
+  try { await saveOpenCase({ includeResult: true }); }
+  catch (error) { caseMessage(error.message || 'Could not save the case. Check browser storage space.', true); }
+});
+
+// A case archive contains a small JSON header followed by the original file bytes.
+const caseArchiveMagic = 'TRUVUECASE1';
+function archiveCase(record) {
+  const blobs = [];
+  function addFile(file) {
+    if (!file) return null;
+    const index = blobs.length;
+    blobs.push({ file, name: file.name || 'file', type: file.type || '', size: file.size });
+    return index;
+  }
+  const header = {
+    name: record.name, reference: record.reference, date: record.date,
+    captures: record.captures.map(capture => ({ ...capture, file: addFile(capture.file) })),
+    videos: record.videos.map(([id, file]) => [id, addFile(file)]),
+    versions: record.versions.map(version => ({
+      ...version, file: addFile(version.file), meshFile: addFile(version.meshFile),
+    })),
+    blobs: blobs.map(({ name, type, size }) => ({ name, type, size })),
+  };
+  const json = new TextEncoder().encode(JSON.stringify(header));
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, json.length, true);
+  return new Blob([caseArchiveMagic, length, json, ...blobs.map(item => item.file)], { type: 'application/octet-stream' });
+}
+
+async function readCaseArchive(file) {
+  const prefixSize = new TextEncoder().encode(caseArchiveMagic).length;
+  if (file.size < prefixSize + 4 || await file.slice(0, prefixSize).text() !== caseArchiveMagic) throw new Error('Choose a TruVue case archive.');
+  const length = new DataView(await file.slice(prefixSize, prefixSize + 4).arrayBuffer()).getUint32(0, true);
+  if (length > 10 * 1024 * 1024 || prefixSize + 4 + length > file.size) throw new Error('The case archive header is invalid.');
+  const header = JSON.parse(await file.slice(prefixSize + 4, prefixSize + 4 + length).text());
+  if (typeof header.name !== 'string' || !Array.isArray(header.blobs) || !Array.isArray(header.captures)
+    || !Array.isArray(header.videos) || !Array.isArray(header.versions)) throw new Error('The case archive is incomplete.');
+  let offset = prefixSize + 4 + length;
+  const blobs = header.blobs.map(entry => {
+    if (!Number.isSafeInteger(entry.size) || entry.size < 0 || offset + entry.size > file.size) throw new Error('The case archive file sizes are invalid.');
+    const blob = new File([file.slice(offset, offset + entry.size)], String(entry.name || 'file'), { type: String(entry.type || '') });
+    offset += entry.size;
+    return blob;
+  });
+  if (offset !== file.size) throw new Error('The case archive has unexpected data.');
+  function getFile(index, optional = false) {
+    if (optional && index === null) return null;
+    if (!Number.isInteger(index) || !blobs[index]) throw new Error('A case file is missing.');
+    return blobs[index];
+  }
+  return {
+    id: globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + '-' + Math.random().toString(36).slice(2),
+    name: header.name.slice(0, 120), reference: String(header.reference || '').slice(0, 80),
+    date: String(header.date || ''), updatedAt: new Date().toISOString(),
+    captures: header.captures.map(capture => ({ ...capture, file: getFile(capture.file) })),
+    videos: header.videos.map(([id, index]) => [id, getFile(index)]),
+    versions: header.versions.map(version => ({ ...version, file: getFile(version.file), meshFile: getFile(version.meshFile, true) })),
+  };
+}
+
+document.querySelector('#exportCase').addEventListener('click', async () => {
+  try {
+    const record = await caseDatabaseAction('get', activeCaseId);
+    if (!record) throw new Error('This case is no longer available.');
+    const url = URL.createObjectURL(archiveCase(record));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = record.name.replace(/[^a-z0-9_-]+/gi, '_') + '.truvuecase';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    caseMessage('Saved case exported.');
+  } catch (error) { caseMessage(error.message || 'Could not export the case.', true); }
+});
+document.querySelector('#importCase').addEventListener('click', () => document.querySelector('#caseInput').click());
+document.querySelector('#caseInput').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    const record = await readCaseArchive(file);
+    await caseDatabaseAction('put', record);
+    await refreshCases();
+    caseMessage('Case imported. Select it from the case list to open it.');
+  } catch (error) { caseMessage(error.message || 'Could not import the case.', true); }
+});
+document.querySelector('#deleteCase').addEventListener('click', async () => {
+  const record = caseRecords.find(item => item.id === activeCaseId);
+  if (!record || reconstructionRunning || !confirm('Delete this saved case and all its stored files from this browser?')) return;
+  try {
+    await caseDatabaseAction('delete', record.id);
+    activeCaseId = null;
+    await refreshCases();
+    caseMessage('Saved case deleted.');
+  } catch (error) { caseMessage(error.message || 'Could not delete the case.', true); }
+});
+refreshCases().catch(error => caseMessage(error.message || 'Browser storage is unavailable.', true));
 
 if (activeJob) reconnectReconstruction();
