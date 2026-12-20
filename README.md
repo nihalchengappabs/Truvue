@@ -27,6 +27,14 @@ The pages have linkable routes ending in `#/capture`, `#/review`, and `#/cases`.
 
 To start a case workflow, open **Cases**, create or select a case, and choose **Reconstruct in case**. Completed results are saved to that case while it is open.
 
+## Measure and report an inspection
+
+Open a result in **3D review**. Choose **Calibrate scale**, select two points on a known length, and enter the measured length and unit. Then choose **Measure distance**, click two points on the original cloud, and enter a label and optional note. The displayed distance is the straight line between the selected 3D points. It depends on the quality of the reconstruction and reference measurement.
+
+Add inspection notes and use **Capture view** to save the current viewer angle. Select a case in **Cases**, then use **Save inspection to case** in 3D review. Measurements, scale, notes, and captured views are stored with that result version in the browser database and included in case backups.
+
+**Download case report** saves a printable HTML report with case details, measurements, notes, and captured views. If no views were captured, the current view is captured for the report. Open the file in a browser and use Print to save it as PDF. Reports require an open case and are saved with the current inspection first.
+
 ## Case workspace
 
 Choose **New case**, enter a name, optional reference, and date, then select the case. Add captures and reconstruct as usual. Completed results are saved as versions in the open case. Use **Save current captures and result** to save staged captures or an imported result. Search by name or reference and select a case to reopen its captures and latest result. Select a saved result button to open an earlier version.
