@@ -19,6 +19,14 @@ If the notebook fails to print a link, check its GPU and tunnel output. If the r
 
 The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is needed for the 3D library.
 
+## Navigate the workspace
+
+Use the top navigation to switch between three pages. **Reconstruct** contains photo and video selection, reconstruction settings, and the GPU connection when running locally. A completed reconstruction opens **3D review** automatically. That page contains the viewer, point details, scale calibration, and exports. You can also import a saved PLY or JSON there. **Cases** contains the case list, search, saved versions, and backup tools.
+
+The pages have linkable routes ending in `#/capture`, `#/review`, and `#/cases`. Browser Back and Forward work between them. The routes use the same site address, including the presentation link when running in Colab. Saved cases remain in the browser storage for that address. Use **Export case** before changing presentation links if you need to move a case.
+
+To start a case workflow, open **Cases**, create or select a case, and choose **Reconstruct in case**. Completed results are saved to that case while it is open.
+
 ## Case workspace
 
 Choose **New case**, enter a name, optional reference, and date, then select the case. Add captures and reconstruct as usual. Completed results are saved as versions in the open case. Use **Save current captures and result** to save staged captures or an imported result. Search by name or reference and select a case to reopen its captures and latest result. Select a saved result button to open an earlier version.
