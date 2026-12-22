@@ -335,3 +335,17 @@ summary { font-weight: 700; }
 @media (prefers-reduced-motion: reduce) {
   .processing-spinner { animation: none; }
 }
+
+.page-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 18px; padding: clamp(20px, 3vw, 36px);
+  color: var(--viewport-text); border-radius: 18px;
+  background: radial-gradient(ellipse at top right, #386650, transparent 65%), #17392d;
+}
+.page-heading p { color: #d0e1d5; }
+.page-heading h1 { font-size: clamp(2rem, 3.5vw, 3.5rem); }
+#openSavedModel { background: #eff6eb; color: #17392d; font-weight: 700; }
+body[data-page="cases"] #openSavedModel { display: none; }
+@media (max-width: 600px) {
+  .page-heading { align-items: flex-start; flex-direction: column; }
+}

@@ -1,5 +1,5 @@
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js';
-import { PLYLoader } from 'https://cdn.jsdelivr.net/npm/three@0.172.0/examples/jsm/loaders/PLYLoader.js';
+import * as THREE from 'three';
+import { PLYLoader } from './vendor/three/PLYLoader.js';
 
 const canvas = document.querySelector('#sceneCanvas');
 const stage = document.querySelector('#viewerStage');
@@ -1629,6 +1629,13 @@ updateReconstructionButton();
 
 function openResultPicker() { resultInput.click(); }
 document.querySelector('#importResult').addEventListener('click', openResultPicker);
+document.querySelector('#openSavedModel').addEventListener('click', () => {
+  if (reconstructionRunning) {
+    showToast('Wait for the current reconstruction to finish before opening a model.');
+    return;
+  }
+  openResultPicker();
+});
 document.querySelector('#stageImport').addEventListener('click', openResultPicker);
 resultInput.addEventListener('change', async event => {
   const file = event.target.files[0];

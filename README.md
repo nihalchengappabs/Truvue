@@ -19,7 +19,7 @@ If the notebook fails to print a link, check its GPU and tunnel output. If the r
 3. Start the temporary GPU engine using [backend/README.md](backend/README.md).
 4. Add at least three overlapping JPG, PNG, WEBP, or TIFF photos, enter the engine URL and session key, then choose **Reconstruct from photos**. Or import an existing `.json` or `.ply` point cloud.
 
-The viewer loads Three.js and PLYLoader from jsDelivr. An internet connection is needed for the 3D library.
+The repository includes the Three.js viewer and PLY loader. With Live Server running on the expo laptop, choose **Open saved 3D model** and select a local PLY. The viewer can load it without an internet connection or GPU engine.
 
 ## Navigate the workspace
 
@@ -29,7 +29,7 @@ The pages have linkable routes ending in `#/capture`, `#/review`, and `#/cases`.
 
 To start a case workflow, open **Cases**, create or select a case, and choose **Reconstruct in case**. Completed results are saved to that case while it is open.
 
-For shared cloud copies, see [Cloud cases](backend/CLOUD_CASES.md) for the Supabase and R2 setup and the case transfer workflow.
+For shared cloud copies, see [Cloud cases](backend/CLOUD_CASES.md) for the Supabase database and storage setup and the case transfer workflow.
 
 ## Measure and report an inspection
 

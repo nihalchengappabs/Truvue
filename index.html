@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=cloud-cases-1" />
+  <link rel="stylesheet" href="style.css?v=expo-workspace-1" />
 </head>
 <body data-page="capture">
   <div class="app-shell">
@@ -19,8 +19,9 @@
     </header>
     <main class="main" id="workspace">
       <section class="page-heading">
-        <h1 id="pageTitle">Reconstruction workspace</h1>
-        <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p>
+        <div class="heading-copy"><h1 id="pageTitle">Reconstruction workspace</h1>
+        <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p></div>
+        <button type="button" id="openSavedModel">Open saved 3D model ↗</button>
       </section>
       <div class="case-context" id="caseContext">
         <span id="captureCaseLabel">No case selected</span>
@@ -113,7 +114,7 @@
             <div class="video-capture-action"><button type="button" class="view-tool" id="addVideo">Select a video</button><input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden /><small>MP4, MOV, or WEBM · up to 2 minutes</small></div>
             <div class="engine-setup">
               <details id="manualEngineSettings" open><summary>GPU connection</summary>
-              <label>Colab engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
+              <label>GPU engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
               <label>Session key<input id="engineKey" type="password" placeholder="Paste the engine key" autocomplete="off" /></label>
               </details>
               <label>Reconstruction mode
@@ -211,10 +212,10 @@
   <script type="importmap">
     {
       "imports": {
-        "three": "https://cdn.jsdelivr.net/npm/three@0.172.0/build/three.module.js"
+        "three": "./vendor/three/three.module.js"
       }
     }
   </script>
-  <script type="module" src="app.js?v=cloud-cases-1"></script>
+  <script type="module" src="app.js?v=expo-workspace-1"></script>
 </body>
 </html>
