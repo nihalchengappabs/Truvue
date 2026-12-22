@@ -45,6 +45,7 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
   display: inline-flex; align-items: center; gap: 10px;
   font-size: 1.55rem; font-weight: 700; letter-spacing: -.055em; white-space: nowrap;
 }
+.brand-logo { width: 42px; height: 42px; object-fit: contain; border-radius: 10px; background: #faf6ee; }
 .brand-mark {
   width: 19px; height: 19px; margin-inline: 4px;
   border: 2px solid var(--action); transform: rotate(45deg);
