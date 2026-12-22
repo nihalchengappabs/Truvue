@@ -8,14 +8,14 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=expo-workspace-1" />
+  <link rel="stylesheet" href="style.css?v=accounts-1" />
 </head>
 <body data-page="capture">
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#/capture"><span class="brand-mark" aria-hidden="true"></span> TruVue</a>
       <nav aria-label="Workspace"><a href="#/capture" data-page-link="capture">Reconstruct</a><a href="#/review" data-page-link="review">3D review</a><a href="#/cases" data-page-link="cases">Cases</a></nav>
-      <button class="primary" id="newScene">+ New reconstruction</button>
+      <button class="primary" id="newScene">+ New reconstruction</button><button id="accountButton" type="button">Log in</button>
     </header>
     <main class="main" id="workspace">
       <section class="page-heading">
@@ -29,7 +29,7 @@
       </div>
       <section class="panel case-panel" id="cases" aria-labelledby="caseHeading">
         <div class="case-heading"><div><div class="section-kicker">CASE WORKSPACE</div><h2 id="caseHeading">Saved cases</h2></div><button class="view-tool" id="newCase" type="button">+ New case</button></div>
-        <p>Cases and files are saved in this browser on this device.</p>
+        <p id="caseStorageInfo">Cases and files are saved in this browser on this device.</p>
         <form id="caseForm" class="case-form" hidden>
           <label>Case name<input id="caseName" required maxlength="120" placeholder="Vehicle inspection" /></label>
           <label>Reference<input id="caseReference" maxlength="80" placeholder="Optional reference" /></label>
@@ -41,7 +41,23 @@
         <div class="case-active"><span id="activeCaseLabel">No case open</span><div class="case-actions"><button class="primary" id="caseReconstruct" type="button" disabled>Reconstruct in case</button><button class="view-tool" id="saveCase" type="button" disabled>Save current captures and result</button><button class="view-tool" id="exportCase" type="button" disabled>Export case</button><button class="view-tool" id="deleteCase" type="button" disabled>Delete case</button><button class="view-tool" id="importCase" type="button">Import case or PLY</button><input id="caseInput" type="file" accept=".truvuecase,.ply" hidden /></div></div>
         <p id="caseStatus" role="status"></p>
         <div id="caseVersions" class="case-versions"></div>
-        <details class="cloud-panel">
+        <section class="account-panel" id="accountPanel">
+          <h3>Your account</h3>
+          <p id="accountStatus" role="status">Sign in to keep your cases in your own cloud space.</p>
+          <form id="accountForm">
+            <label>Supabase publishable key<input id="accountKey" autocomplete="off" placeholder="sb_publishable_…" required /></label>
+            <label>Email<input id="accountEmail" type="email" autocomplete="email" required /></label>
+            <label>Password<input id="accountPassword" type="password" autocomplete="current-password" minlength="6" required /></label>
+            <div class="case-actions"><button class="primary" type="submit">Log in</button><button id="signUp" type="button">Create account</button></div>
+          </form>
+          <button id="signOut" type="button" hidden>Log out</button>
+          <div id="accountCaseActions" hidden>
+            <button id="syncAccountCase" type="button">Upload open case</button>
+            <button id="listAccountCases" type="button">Refresh my cases</button>
+            <div id="accountCaseList" class="case-list"></div>
+          </div>
+        </section>
+        <details class="cloud-panel" id="legacyCloudPanel">
           <summary>Cloud cases</summary>
           <p>Copy saved cases between this browser and the cloud workspace.</p>
           <div class="case-form">
@@ -216,6 +232,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=expo-workspace-1"></script>
+  <script type="module" src="app.js?v=accounts-1"></script>
 </body>
 </html>

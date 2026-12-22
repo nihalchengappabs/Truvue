@@ -2280,7 +2280,7 @@ const saveCaseButton = document.querySelector('#saveCase');
 function openCaseDatabase() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) return reject(new Error('Browser storage is unavailable.'));
-    const request = indexedDB.open('truvue-cases', 1);
+    const request = indexedDB.open(accountUser ? 'truvue-cases-' + accountUser.id : 'truvue-cases', 1);
     request.onupgradeneeded = () => request.result.createObjectStore('cases', { keyPath: 'id' });
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
@@ -2338,6 +2338,7 @@ function renderCases() {
   document.querySelector('#uploadCloudCase').disabled = !active;
   renderInspection();
   caseVersions.replaceChildren();
+  document.querySelector('#syncAccountCase').disabled = !active;
   if (active) {
     for (const version of [...active.versions].reverse()) {
       const button = document.createElement('button');
@@ -2677,6 +2678,146 @@ document.querySelector('#uploadCloudCase').addEventListener('click', async () =>
     cloudMessage('Saved case uploaded to the cloud.');
   } catch (error) { cloudMessage(error.message || 'Could not upload the case.'); }
 });
+// Account sessions use Supabase Auth. Cloud rows and files have user-specific RLS policies.
+const accountProjectUrl = 'https://fsjuplwbemecrvdxhusy.supabase.co';
+let accountClient = null;
+let accountUser = null;
+const accountStatus = document.querySelector('#accountStatus');
+const accountForm = document.querySelector('#accountForm');
+const accountKeyField = document.querySelector('#accountKey');
+accountKeyField.value = localStorage.getItem('truvue-publishable-key') || '';
+
+async function setupAccountClient() {
+  const key = accountKeyField.value.trim();
+  if (!key || key.startsWith('sb_secret_')) throw new Error('Enter the public Supabase publishable key.');
+  if (accountClient && accountClient.supabaseKey === key) return accountClient;
+  const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
+  accountClient = createClient(accountProjectUrl, key, { auth: { persistSession: true, autoRefreshToken: true } });
+  accountClient.supabaseKey = key;
+  localStorage.setItem('truvue-publishable-key', key);
+  return accountClient;
+}
+
+async function switchAccount(user) {
+  if (accountUser?.id === user?.id) return;
+  if (reconstructionRunning) throw new Error('Finish the current reconstruction before switching accounts.');
+  files.splice(0).forEach(item => URL.revokeObjectURL(item.url));
+  updateCaptureList();
+  accountUser = user;
+  activeCaseId = null;
+  caseRecords = [];
+  document.querySelector('#accountCaseList').replaceChildren();
+  document.querySelector('#accountButton').textContent = user ? user.email || 'Account' : 'Log in';
+  document.querySelector('#caseStorageInfo').textContent = user
+    ? 'Cases are saved in this browser for this account. Use Upload open case to copy one to your cloud account.'
+    : 'Cases and files are saved in this browser on this device.';
+  document.querySelector('#accountCaseActions').hidden = !user;
+  document.querySelector('#signOut').hidden = !user;
+  accountForm.hidden = !!user;
+  document.querySelector('#legacyCloudPanel').hidden = !!user;
+  accountStatus.textContent = user ? 'Signed in as ' + user.email : 'Sign in to keep your cases in your own cloud space.';
+  if (currentCloud) document.querySelector('#clearResult').click();
+  await refreshCases();
+}
+
+async function initializeAccount() {
+  if (!accountKeyField.value.trim()) return;
+  try {
+    const client = await setupAccountClient();
+    const { data, error } = await client.auth.getUser();
+    if (error && error.name !== 'AuthSessionMissingError') throw error;
+    if (data.user) await switchAccount(data.user);
+  } catch (error) { accountStatus.textContent = error.message || 'Could not restore the account session.'; }
+}
+
+async function accountSignIn(create = false) {
+  try {
+    const client = await setupAccountClient();
+    const credentials = { email: document.querySelector('#accountEmail').value.trim(), password: document.querySelector('#accountPassword').value };
+    const { data, error } = create ? await client.auth.signUp(credentials) : await client.auth.signInWithPassword(credentials);
+    if (error) throw error;
+    document.querySelector('#accountPassword').value = '';
+    if (!data.user || !data.session) {
+      accountStatus.textContent = 'Check your email to confirm the account, then log in.';
+      return;
+    }
+    await switchAccount(data.user);
+  } catch (error) { accountStatus.textContent = error.message || 'Account request failed.'; }
+}
+accountForm.addEventListener('submit', event => { event.preventDefault(); accountSignIn(); });
+document.querySelector('#signUp').addEventListener('click', () => {
+  if (accountForm.reportValidity()) accountSignIn(true);
+});
+document.querySelector('#accountButton').addEventListener('click', () => {
+  navigateTo('cases');
+  document.querySelector('#accountPanel').scrollIntoView({ behavior: 'smooth' });
+});
+document.querySelector('#signOut').addEventListener('click', async () => {
+  try {
+    const { error } = await accountClient.auth.signOut();
+    if (error) throw error;
+    await switchAccount(null);
+  } catch (error) { accountStatus.textContent = error.message || 'Could not log out.'; }
+});
+
+async function accountCases() {
+  if (!accountUser) throw new Error('Log in first.');
+  const { data, error } = await accountClient.schema('truvue').from('user_cases')
+    .select('id,name,reference,case_date,updated_at,archive_key').order('updated_at', { ascending: false });
+  if (error) throw error;
+  return data;
+}
+async function refreshAccountCases() {
+  try {
+    const records = await accountCases();
+    const list = document.querySelector('#accountCaseList');
+    list.replaceChildren();
+    for (const record of records) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'view-tool case-item';
+      button.textContent = 'Download ' + record.name;
+      button.addEventListener('click', async () => {
+        try {
+          const { data, error } = await accountClient.storage.from('truvue-cases').download(record.archive_key);
+          if (error) throw error;
+          const imported = await readCaseArchive(data);
+          imported.id = record.id;
+          await caseDatabaseAction('put', imported);
+          await refreshCases();
+          accountStatus.textContent = 'Case downloaded to this browser. Select it above to open.';
+        } catch (error) { accountStatus.textContent = error.message || 'Could not download the case.'; }
+      });
+      list.append(button);
+    }
+    accountStatus.textContent = records.length + ' case(s) in your cloud account.';
+  } catch (error) { accountStatus.textContent = error.message || 'Could not list your cases.'; }
+}
+document.querySelector('#listAccountCases').addEventListener('click', refreshAccountCases);
+document.querySelector('#syncAccountCase').addEventListener('click', async () => {
+  try {
+    if (!accountUser || !activeCaseId) throw new Error('Log in and open a saved case first.');
+    const record = await caseDatabaseAction('get', activeCaseId);
+    if (!record) throw new Error('Save the case before uploading.');
+    const archive = archiveCase(record);
+    if (archive.size > 50_000_000) throw new Error('This case exceeds the 50 MB cloud file limit.');
+    const key = `${accountUser.id}/${record.id}/${crypto.randomUUID()}.truvuecase`;
+    accountStatus.textContent = 'Uploading case…';
+    const { error: uploadError } = await accountClient.storage.from('truvue-cases').upload(key, archive, { contentType: 'application/octet-stream' });
+    if (uploadError) throw uploadError;
+    const { error: rowError } = await accountClient.schema('truvue').from('user_cases').upsert({
+      id: record.id, user_id: accountUser.id, name: record.name, reference: record.reference || '',
+      case_date: record.date || '', archive_key: key, updated_at: new Date().toISOString(),
+    });
+    if (rowError) {
+      await accountClient.storage.from('truvue-cases').remove([key]);
+      throw rowError;
+    }
+    await refreshAccountCases();
+    accountStatus.textContent = 'Case uploaded to your account.';
+  } catch (error) { accountStatus.textContent = error.message || 'Could not upload the case.'; }
+});
+
 const pageDetails = {
   capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.'],
   review: ['3D review', 'Inspect the reconstruction, calibrate its scale, and save the result or report.'],
@@ -2718,7 +2859,7 @@ window.addEventListener('hashchange', () => renderPage(pageFromHash()));
 window.addEventListener('popstate', () => renderPage(pageFromHash()));
 renderPage(pageFromHash());
 if (!location.hash) history.replaceState(null, '', '#/capture');
-refreshCases().catch(error => caseMessage(error.message || 'Browser storage is unavailable.', true));
+initializeAccount().finally(() => refreshCases().catch(error => caseMessage(error.message || 'Browser storage is unavailable.', true)));
 
 if (activeJob?.completed && currentPage !== 'review') {
   activeJob = null;
