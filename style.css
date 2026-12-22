@@ -355,3 +355,9 @@ body[data-page="cases"] #openSavedModel { display: none; }
 .account-panel label { display:grid; gap:4px; min-width:min(100%,220px); }
 .account-panel input { min-height:42px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; }
 #accountCaseActions { display:grid; gap:10px; }
+.site-guide { max-width: 900px; }
+.site-guide ol { padding-left: 1.5rem; line-height: 1.6; }
+.site-guide li { padding: 10px 0; }
+.site-guide a { color: var(--accent, #07533e); text-decoration: underline; }
+body[data-page="guide"] .case-panel,
+body[data-page="guide"] .content-grid { display: none; }

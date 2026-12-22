@@ -2819,6 +2819,7 @@ document.querySelector('#syncAccountCase').addEventListener('click', async () =>
 });
 
 const pageDetails = {
+  guide: ['Site guide', 'Learn the TruVue workflow, viewer controls, and case storage.'],
   capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.'],
   review: ['3D review', 'Inspect the reconstruction, calibrate its scale, and save the result or report.'],
   cases: ['Case workspace', 'Find saved cases, reopen results, and manage case backups.'],
@@ -2836,6 +2837,7 @@ function renderPage(page) {
   if (reviewPanel.classList.contains('expanded')) setViewerExpanded(false);
   currentPage = page;
   document.body.dataset.page = page;
+  document.querySelector('#siteGuide').hidden = page !== 'guide';
   document.querySelector('#pageTitle').textContent = pageDetails[page][0];
   document.querySelector('#pageDescription').textContent = pageDetails[page][1];
   document.title = 'TruVue — ' + pageDetails[page][0];

@@ -14,10 +14,22 @@
   <div class="app-shell">
     <header class="topbar">
       <a class="brand" href="#/capture"><span class="brand-mark" aria-hidden="true"></span> TruVue</a>
-      <nav aria-label="Workspace"><a href="#/capture" data-page-link="capture">Reconstruct</a><a href="#/review" data-page-link="review">3D review</a><a href="#/cases" data-page-link="cases">Cases</a></nav>
+      <nav aria-label="Workspace"><a href="#/capture" data-page-link="capture">Reconstruct</a><a href="#/review" data-page-link="review">3D review</a><a href="#/cases" data-page-link="cases">Cases</a><a href="#/guide" data-page-link="guide">Guide</a></nav>
       <button class="primary" id="newScene">+ New reconstruction</button><button id="accountButton" type="button">Log in</button>
     </header>
     <main class="main" id="workspace">
+      <section class="panel site-guide" id="siteGuide" hidden aria-label="TruVue guide">
+        <h2>Getting started</h2>
+        <p>Follow these steps to reconstruct and inspect a scene.</p>
+        <ol>
+          <li><strong>Prepare captures.</strong> Take overlapping photos from different angles around a stationary object. Keep lighting steady and avoid blurry frames.</li>
+          <li><strong>Reconstruct.</strong> <a href="#/capture">Open Reconstruct</a>, add photos or video, select frames if needed, and connect your GPU engine. Start reconstruction.</li>
+          <li><strong>Inspect.</strong> In <a href="#/review">3D review</a>, click a point to focus, right-drag to orbit, and scroll to zoom. Calibrate with a known distance before measuring.</li>
+          <li><strong>Save.</strong> <a href="#/cases">Open Cases</a>, create or select a case, and save your captures and result. Export a case backup if needed.</li>
+          <li><strong>Access your cases.</strong> Log in on the Cases page to upload a saved case to your account. On another device, log in and refresh your cases to download it.</li>
+        </ol>
+        <p>Reliability colors indicate relative support where scores are available. Mesh surfaces are inferred from points. Scale requires a known measurement.</p>
+      </section>
       <section class="page-heading">
         <div class="heading-copy"><h1 id="pageTitle">Reconstruction workspace</h1>
         <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p></div>
