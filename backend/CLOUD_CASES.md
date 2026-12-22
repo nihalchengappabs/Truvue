@@ -1,16 +1,16 @@
 # Cloud cases
 
-TruVue can copy saved cases between browser storage and a shared workspace. Supabase PostgreSQL stores case details and inspection metadata. Cloudflare R2 stores each complete case archive, including captures, point clouds, meshes and screenshots.
+TruVue can copy saved cases between browser storage and a shared workspace. Supabase PostgreSQL stores case details and inspection metadata. Supabase Storage stores each complete case archive, including captures, point clouds, meshes and screenshots.
 
 ## Prepare the services
 
 1. Create a Supabase project and run `backend/cloud_schema.sql` in its SQL editor.
-2. Create an R2 bucket for the case archives.
+2. Create a Supabase Storage bucket named `truvue-cases` for the case archives.
 3. Configure the following environment variables for the process running TruVue.
-   - `TRUVUE_DATABASE_URL` is the PostgreSQL connection URL for the Supabase project.
-   - `TRUVUE_R2_ENDPOINT` is the R2 S3 endpoint.
-   - `TRUVUE_R2_BUCKET` is the bucket name.
-   - `TRUVUE_R2_ACCESS_KEY_ID` and `TRUVUE_R2_SECRET_ACCESS_KEY` are the R2 credentials.
+   - `TRUVUE_DATABASE_URL` is no longer needed. The backend uses the Supabase Data API for case records.
+   - `TRUVUE_SUPABASE_URL` identifies the Supabase project.
+   - `TRUVUE_SUPABASE_STORAGE_KEY` is the server's Supabase storage credential.
+   - `TRUVUE_SUPABASE_BUCKET` is the bucket name, defaulting to `truvue-cases`.
    - `TRUVUE_API_KEY` is the existing TruVue engine session key.
 
 Keep these values in the server environment. Do not put them in the website files or commit them to Git.
@@ -36,4 +36,4 @@ This service includes the existing reconstruction API. GPU reconstruction also n
 
 The service URL must be reachable from the browser. The example command runs on the current computer. A separate hosted service is needed for other devices to connect. The standard public presentation server does not include cloud case routes.
 
-Cloud uploads replace the current cloud pointer for that case. Each upload stores a new archive in R2, so earlier archive objects continue to use storage. Local cases remain available in the browser. This release uses one shared workspace and does not yet provide individual accounts or automatic conflict merging.
+Cloud uploads replace the current cloud pointer for that case. Each upload stores a new archive in Supabase Storage, so earlier archive objects continue to use storage. The free plan limits each file to 50 MB. Local cases remain available in the browser. This release uses one shared workspace and does not yet provide individual accounts or automatic conflict merging.

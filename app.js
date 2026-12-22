@@ -2560,6 +2560,17 @@ document.querySelector('#caseInput').addEventListener('change', async event => {
   event.target.value = '';
   if (!file) return;
   try {
+    if (/\.ply$/i.test(file.name)) {
+      if (reconstructionRunning || activeJob) throw new Error('Finish the current reconstruction before importing a PLY.');
+      if (!await loadResult(file)) return;
+      if (!activeCaseId) {
+        showToast('PLY opened. Create a case and save the current result to keep it.');
+        return;
+      }
+      await saveOpenCase({ includeResult: true, automatic: true });
+      showToast('PLY saved to the open case.');
+      return;
+    }
     const record = await readCaseArchive(file);
     await caseDatabaseAction('put', record);
     await refreshCases();

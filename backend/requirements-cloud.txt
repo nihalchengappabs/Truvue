@@ -4,5 +4,4 @@ python-multipart
 numpy
 scipy
 plyfile
-psycopg[binary]
-boto3
+supabase
