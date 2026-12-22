@@ -1,5 +1,7 @@
 # TruVue
 
+[Open the live TruVue website](https://truvue.vercel.app)
+
 TruVue is a prototype for reconstructing and reviewing vehicles and incident scenes in 3D. Upload overlapping photos, run reconstruction, inspect the resulting point cloud in photo colors or by relative reliability, and save it as a PLY.
 
 ## Run the presentation
