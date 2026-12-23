@@ -3514,6 +3514,25 @@ async function accountSignIn(create = false) {
 }
 accountForm.addEventListener('submit', event => { event.preventDefault(); accountSignIn(authMode === 'signup'); });
 signUpButton.addEventListener('click', () => accountSignIn(true));
+document.querySelector('#forgotPasswordBtn')?.addEventListener('click', async () => {
+  const email = document.querySelector('#accountEmail').value.trim();
+  if (!email) {
+    setAccountStatus('Enter your email address above, then click Forgot password?.', 'error');
+    document.querySelector('#accountEmail').focus();
+    return;
+  }
+  try {
+    const client = await setupAccountClient();
+    setAccountStatus('Sending password reset email…');
+    const { error } = await client.auth.resetPasswordForEmail(email, {
+      redirectTo: location.origin + location.pathname + '#/account',
+    });
+    if (error) throw error;
+    setAccountStatus('Password reset email sent. Check your inbox.', 'success');
+  } catch (error) {
+    setAccountStatus(error.message || 'Could not send password reset email.', 'error');
+  }
+});
 document.querySelector('#accountButton').addEventListener('click', () => navigateTo('account'));
 document.querySelector('#signOut').addEventListener('click', async () => {
   if (reconstructionRunning) {
