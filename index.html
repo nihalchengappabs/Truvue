@@ -16,7 +16,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=upgrade-3" />
+  <link rel="stylesheet" href="style.css?v=upgrade-4" />
 </head>
 <body data-page="capture">
   <a class="skip-link" href="#workspace">Skip to main content</a>
@@ -151,7 +151,7 @@
                 <span class="auth-feat-icon" aria-hidden="true">
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
                 </span>
-                <div><strong>Cross-device case sync</strong><span>Upload saved cases up to 50 MB and restore them anywhere.</span></div>
+                <div><strong>Cross-device case sync</strong><span>Saved cases sync automatically while signed in.</span></div>
               </li>
               <li>
                 <span class="auth-feat-icon" aria-hidden="true">
@@ -253,9 +253,9 @@
               <small>Stored in this browser for your account</small>
             </article>
             <article class="panel stat-card">
-              <span class="stat-label">Archive limit</span>
-              <b>50 MB</b>
-              <small>Maximum per uploaded case archive</small>
+              <span class="stat-label">Large archives</span>
+              <b>8 MiB</b>
+              <small>Per part, subject to available storage</small>
             </article>
           </div>
 
@@ -274,10 +274,10 @@
 
             <section class="panel dashboard-card">
               <div class="section-kicker">SYNC &amp; PRIVACY</div>
-              <h2>Upload &amp; controls</h2>
-              <p class="panel-note" id="dashActiveCaseNote">Open a saved case on the Cases page to upload its latest saved snapshot to your cloud account.</p>
+              <h2>Automatic sync</h2>
+              <p class="panel-note" id="dashActiveCaseNote">Open a saved case to retry sync.</p>
               <div class="case-actions">
-                <button class="primary" id="syncAccountCase" type="button" disabled>Upload open case</button>
+                <button class="primary" id="syncAccountCase" type="button" disabled>Retry sync</button>
                 <a class="view-tool button-link" href="#/cases">Open Cases workspace</a>
               </div>
               <div class="privacy-box">
@@ -1103,6 +1103,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=upgrade-3"></script>
+  <script type="module" src="app.js?v=upgrade-4"></script>
 </body>
 </html>

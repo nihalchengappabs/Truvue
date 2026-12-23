@@ -2967,7 +2967,10 @@ function openCaseDatabase() {
   });
 }
 
-async function caseDatabaseAction(action, value) {
+async function caseDatabaseAction(action, value, restored = false) {
+  const owner = accountUser;
+  const pending = owner && action === 'put' && !restored;
+  if (pending) value.syncRevision = globalThis.crypto?.randomUUID?.() || Date.now() + '-' + Math.random();
   const db = await openCaseDatabase();
   return new Promise((resolve, reject) => {
     const transaction = db.transaction('cases', ['put', 'delete'].includes(action) ? 'readwrite' : 'readonly');
@@ -2975,7 +2978,11 @@ async function caseDatabaseAction(action, value) {
     const request = action === 'put' ? store.put(value) : action === 'delete' ? store.delete(value) : action === 'get' ? store.get(value) : store.getAll();
     let result;
     request.onsuccess = () => { result = request.result; };
-    transaction.oncomplete = () => { db.close(); resolve(result); };
+    transaction.oncomplete = () => {
+      db.close();
+      resolve(result);
+      if (pending && owner === accountUser) queueCaseSync(value.id);
+    };
     transaction.onerror = () => { db.close(); reject(transaction.error || request.error); };
     transaction.onabort = () => { db.close(); reject(transaction.error || new Error('Storage operation canceled.')); };
   });
@@ -3014,7 +3021,7 @@ function renderCases() {
     title.textContent = item.name;
     const detail = document.createElement('small');
     const resultCount = item.versions.length;
-    detail.textContent = [item.reference, item.date, `${resultCount} result${resultCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+    detail.textContent = [item.reference, item.date, accountUser && syncLabel(item), `${resultCount} result${resultCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     button.append(title, detail);
     button.addEventListener('click', () => openSavedCase(item.id));
     caseList.append(button);
@@ -3026,8 +3033,8 @@ function renderCases() {
   document.querySelector('#captureCaseLabel').textContent = active ? 'Saving to case · ' + active.name : 'No case selected · results can be saved without a case';
   const dashNote = document.querySelector('#dashActiveCaseNote');
   if (dashNote) dashNote.textContent = active
-    ? `Open case "${active.name}" is ready to upload to your private cloud account.`
-    : 'Open a saved case on the Cases page to upload its latest saved snapshot to your cloud account.';
+    ? `Open case "${active.name}" · ${syncLabel(active)}`
+    : 'Saved changes sync automatically. Open a case to retry a failed upload.';
   saveCaseButton.disabled = !active;
   document.querySelector('#caseReconstruct').disabled = !active;
   document.querySelector('#exportCase').disabled = !active;
@@ -3082,7 +3089,10 @@ document.querySelector('#renameCase')?.addEventListener('click', async () => {
 });
 
 async function refreshCases() {
-  caseRecords = (await caseDatabaseAction('all')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const owner = accountUser;
+  const rows = await caseDatabaseAction('all');
+  if (owner !== accountUser) return;
+  caseRecords = rows.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   renderCases();
 }
 
@@ -3538,6 +3548,7 @@ async function switchAccount(user) {
   files.splice(0).forEach(item => URL.revokeObjectURL(item.url));
   updateCaptureList();
   accountUser = user;
+  syncStates.clear();
   activeCaseId = null;
   caseRecords = [];
   document.querySelector('#accountCaseList').replaceChildren();
@@ -3560,7 +3571,7 @@ async function switchAccount(user) {
     document.querySelector('#casesGoAccount').textContent = 'Log in / Account';
   }
   document.querySelector('#caseStorageInfo').textContent = user
-    ? 'Cases are saved in this browser for this account. Open Account to upload or download cloud copies.'
+    ? 'Cases are saved in this browser for this account. Saved changes sync automatically. Use Account to restore cloud copies.'
     : 'Cases and files are saved in this browser on this device.';
   document.querySelector('#accountCaseActions').hidden = !user;
   document.querySelector('#signOut').hidden = !user;
@@ -3569,7 +3580,7 @@ async function switchAccount(user) {
   setAccountStatus(user ? 'Signed in as ' + user.email : '', user ? 'success' : '');
   if (currentCloud) document.querySelector('#clearResult').click();
   await refreshCases();
-  if (user) refreshAccountCases().catch(() => {});
+  if (user && user === accountUser) { resumeCaseSync(); refreshAccountCases(); }
 }
 
 async function initializeAccount() {
@@ -3651,16 +3662,19 @@ document.querySelector('#signOut').addEventListener('click', async () => {
 async function accountCases() {
   if (!accountUser) throw new Error('Log in first.');
   const { data, error } = await accountClient.schema('truvue').from('user_cases')
-    .select('id,name,reference,case_date,updated_at,archive_key').order('updated_at', { ascending: false });
+    .select('id,name,reference,case_date,updated_at,archive_key').eq('user_id', accountUser.id).order('updated_at', { ascending: false });
   if (error) throw error;
   return data;
 }
 async function refreshAccountCases() {
+  const owner = accountUser;
+  const serial = ++cloudListSerial;
   const listButton = document.querySelector('#listAccountCases');
   listButton.disabled = true;
   try {
     setAccountStatus('Loading your cloud cases…');
     const records = await accountCases();
+    if (owner !== accountUser || serial !== cloudListSerial) return;
     const cloudStat = document.querySelector('#statCloudCount');
     if (cloudStat) cloudStat.textContent = String(records.length);
     const list = document.querySelector('#accountCaseList');
@@ -3685,11 +3699,19 @@ async function refreshAccountCases() {
           const existing = await caseDatabaseAction('get', record.id);
           if (existing && !confirm('Replace the local saved copy of this case with the cloud copy?')) return;
           setAccountStatus('Downloading case…');
-          const { data, error } = await accountClient.storage.from('truvue-cases').download(record.archive_key);
-          if (error) throw error;
+          const data = await downloadArchive(owner, record);
           const imported = await readCaseArchive(data);
+          requireOwner(owner);
           imported.id = record.id;
-          await caseDatabaseAction('put', imported);
+          imported.syncRevision = crypto.randomUUID();
+          if (syncStates.get(record.id)?.running) throw new Error('Wait for the upload to finish.');
+          const latest = await caseDatabaseAction('get', record.id);
+          requireOwner(owner);
+          if (latest?.syncRevision !== existing?.syncRevision) throw new Error('Case changed during download. Try again.');
+          await caseDatabaseAction('put', imported, true);
+          requireOwner(owner);
+          rememberSync(owner, imported, record.archive_key);
+          syncStates.delete(record.id);
           await refreshCases();
           setAccountStatus('Case downloaded to this browser. Open it on the Cases page.', 'success');
         } catch (error) { setAccountStatus(error.message || 'Could not download the case.', 'error'); }
@@ -3698,41 +3720,150 @@ async function refreshAccountCases() {
     }
     setAccountStatus(records.length + ' case(s) in your cloud account.', 'success');
   } catch (error) {
-    setAccountStatus(error.message || 'Could not list your cases.', 'error');
+    if (owner === accountUser && serial === cloudListSerial) setAccountStatus(error.message || 'Could not list your cases.', 'error');
   } finally {
-    listButton.disabled = false;
+    if (serial === cloudListSerial) listButton.disabled = false;
   }
 }
 document.querySelector('#listAccountCases').addEventListener('click', refreshAccountCases);
-document.querySelector('#syncAccountCase').addEventListener('click', async () => {
-  const syncButton = document.querySelector('#syncAccountCase');
-  syncButton.disabled = true;
-  try {
-    if (!accountUser || !activeCaseId) throw new Error('Log in and open a saved case first.');
-    const record = await caseDatabaseAction('get', activeCaseId);
-    if (!record) throw new Error('Save the case before uploading.');
-    const archive = archiveCase(record);
-    if (archive.size > 50_000_000) throw new Error(`This case (${formatSize(archive.size)}) exceeds the 50 MB cloud file limit.`);
-    if (!confirm(`Upload "${record.name}" (${formatSize(archive.size)}) to your private cloud account?`)) return;
-    const key = `${accountUser.id}/${record.id}/${crypto.randomUUID()}.truvuecase`;
-    setAccountStatus(`Uploading case (${formatSize(archive.size)})…`);
-    const { error: uploadError } = await accountClient.storage.from('truvue-cases').upload(key, archive, { contentType: 'application/octet-stream' });
-    if (uploadError) throw uploadError;
-    const { error: rowError } = await accountClient.schema('truvue').from('user_cases').upsert({
-      id: record.id, user_id: accountUser.id, name: record.name, reference: record.reference || '',
-      case_date: record.date || '', archive_key: key, updated_at: new Date().toISOString(),
-    });
-    if (rowError) {
-      await accountClient.storage.from('truvue-cases').remove([key]);
-      throw rowError;
-    }
-    await refreshAccountCases();
-    setAccountStatus('Case uploaded to your account.', 'success');
-  } catch (error) {
-    setAccountStatus(error.message || 'Could not upload the case.', 'error');
-  } finally {
-    syncButton.disabled = !activeCaseId;
+// Each save has a durable revision in IndexedDB. Acknowledge only the snapshot actually uploaded.
+let cloudListSerial = 0;
+const syncStates = new Map();
+const partSize = 8 * 1024 * 1024;
+function requireOwner(owner) {
+  if (!owner || owner !== accountUser) throw new Error('Account changed. Please retry.');
+}
+function syncKey(owner, id) { return 'truvue-sync:' + owner.id + ':' + id; }
+function lastSync(owner, id) {
+  try { return JSON.parse(localStorage.getItem(syncKey(owner, id))) || {}; }
+  catch { return {}; }
+}
+function rememberSync(owner, record, key) {
+  localStorage.setItem(syncKey(owner, record.id), JSON.stringify({ revision: record.syncRevision || record.updatedAt, key }));
+}
+function synced(owner, record) {
+  return !!owner && lastSync(owner, record.id).revision === (record.syncRevision || record.updatedAt);
+}
+function syncLabel(record) {
+  return syncStates.get(record.id)?.label || (synced(accountUser, record) ? 'Saved to cloud' : 'Local · awaiting sync');
+}
+function archivePaths(owner, id, key) {
+  if (!key.startsWith(owner.id + '/' + id + '/') || !/^[a-zA-Z0-9_-]+$/.test(id) ||
+      !/^[a-zA-Z0-9_-]+[.]truvuecase(-parts-[0-9]+)?$/.test(key.split('/')[2]) || key.split('/').length !== 3)
+    throw new Error('Invalid case archive path.');
+  const count = Number(key.match(/-parts-([0-9]+)$/)?.[1] || 1);
+  if (count < 1 || count > 4096) throw new Error('Invalid archive size.');
+  return count === 1 ? [key] : Array.from({length: count}, (_, i) => key + '-' + i);
+}
+function bucket() { return accountClient.storage.from('truvue-cases'); }
+function caseTable() { return accountClient.schema('truvue').from('user_cases'); }
+async function downloadArchive(owner, record) {
+  const parts = [];
+  for (const path of archivePaths(owner, record.id, record.archive_key)) {
+    requireOwner(owner);
+    const {data, error} = await bucket().download(path);
+    if (error) throw error;
+    parts.push(data);
   }
+  return new Blob(parts);
+}
+async function uploadSnapshot(owner, record) {
+  requireOwner(owner);
+  const id = record.id;
+  const {data: prior, error} = await caseTable().select('archive_key').eq('user_id', owner.id).eq('id', id).maybeSingle();
+  if (error) throw error;
+  requireOwner(owner);
+  const previous = prior?.archive_key;
+  if (previous !== lastSync(owner, id).key) {
+    syncStates.get(id).conflict = { previous };
+    throw new Error('Cloud copy differs. Restore it from Account or choose Retry sync to review replacement.');
+  }
+  delete syncStates.get(id).conflict;
+  const archive = archiveCase(record);
+  const count = Math.ceil(archive.size / partSize);
+  const key = owner.id + '/' + id + '/' + crypto.randomUUID() + '.truvuecase' + (count > 1 ? '-parts-' + count : '');
+  const paths = archivePaths(owner, id, key);
+  const uploaded = [];
+  let publishing = false;
+  try {
+    for (const path of paths) {
+      requireOwner(owner);
+      const offset = uploaded.length * partSize;
+      const {error} = await bucket().upload(path, archive.slice(offset, offset + partSize), {contentType:'application/octet-stream'});
+      if (error) throw error;
+      uploaded.push(path);
+    }
+    requireOwner(owner);
+    const row = {id, user_id:owner.id, name:record.name, reference:record.reference || '',
+      case_date:record.date || '', archive_key:key, updated_at:new Date().toISOString()};
+    const write = previous ? caseTable().update(row).eq('user_id', owner.id).eq('id', id).eq('archive_key', previous) : caseTable().insert(row);
+    publishing = true;
+    const result = await write.select('id').single();
+    if (result.error) {
+      publishing = !result.status || result.status >= 500;
+      throw result.error;
+    }
+    rememberSync(owner, record, key);
+  } catch (error) {
+    // An ambiguous network error during publication may mean the row already points here.
+    if (!publishing && uploaded.length && owner === accountUser) await bucket().remove(uploaded).catch(() => {});
+    throw error;
+  }
+  if (previous && owner === accountUser) {
+    try { await bucket().remove(archivePaths(owner,id,previous)); } catch { /* Keep the new copy. */ }
+  }
+}
+function queueCaseSync(id) {
+  const owner = accountUser;
+  if (!owner) return;
+  const state = syncStates.get(id) || {};
+  syncStates.set(id, state);
+  state.again = true;
+  if (state.running) return;
+  state.running = true;
+  async function drain() {
+    while (state.again && owner === accountUser) {
+      state.again = false;
+      const record = await caseDatabaseAction('get', id);
+      requireOwner(owner);
+      if (!record) return;
+      if (!synced(owner, record)) {
+        if (!navigator.onLine) throw new Error('Offline. Will retry when connected.');
+        state.label = 'Uploading…';
+        renderCases();
+        await uploadSnapshot(owner, record);
+        requireOwner(owner);
+        refreshAccountCases();
+      }
+      state.label = 'Saved to cloud';
+    }
+  }
+  drain().catch(error => {
+    if (owner !== accountUser) return;
+    state.label = 'Local only · ' + (error.message || 'Sync failed');
+    setAccountStatus(state.label, 'error');
+    showToast('Case saved locally. Check Cases for sync details.');
+  }).finally(() => {
+    state.running = false;
+    if (owner !== accountUser) return;
+    renderCases();
+    if (state.again) queueCaseSync(id);
+  });
+}
+function resumeCaseSync() {
+  if (accountUser) for (const record of caseRecords) {
+    if (!synced(accountUser, record)) queueCaseSync(record.id);
+  }
+}
+window.addEventListener('online', resumeCaseSync);
+document.querySelector('#syncAccountCase').addEventListener('click', () => {
+  if (!activeCaseId || !accountUser) return;
+  const conflict = syncStates.get(activeCaseId)?.conflict;
+  if (conflict) {
+    if (!confirm('Replace the cloud copy with this browser’s saved version? Changes from other devices may be lost. Cancel to keep both copies unchanged.')) return;
+    localStorage.setItem(syncKey(accountUser, activeCaseId), JSON.stringify({key: conflict.previous}));
+  }
+  queueCaseSync(activeCaseId);
 });
 
 // Shortcuts & Install dialogs + PWA Service Worker
