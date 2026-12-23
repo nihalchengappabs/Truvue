@@ -47,6 +47,30 @@ def create_app() -> FastAPI:
     async def stylesheet():
         return FileResponse(site_files / "style.css", media_type="text/css")
 
+    @viewer.get("/truvue-mark.png")
+    async def logo():
+        return FileResponse(site_files / "truvue-mark.png", media_type="image/png")
+
+    @viewer.get("/manifest.webmanifest")
+    async def manifest():
+        return FileResponse(site_files / "manifest.webmanifest", media_type="application/manifest+json")
+
+    @viewer.get("/sw.js")
+    async def service_worker():
+        return FileResponse(site_files / "sw.js", media_type="text/javascript")
+
+    @viewer.get("/icons/{name}")
+    async def icon(name: str):
+        if name not in {"icon-192.png", "icon-512.png", "icon-maskable-512.png"}:
+            return HTMLResponse(status_code=404, content="Not found")
+        return FileResponse(site_files / "icons" / name, media_type="image/png")
+
+    @viewer.get("/vendor/three/{name}")
+    async def three_asset(name: str):
+        if name not in {"three.module.js", "three.core.js", "PLYLoader.js"}:
+            return HTMLResponse(status_code=404, content="Not found")
+        return FileResponse(site_files / "vendor" / "three" / name, media_type="text/javascript")
+
     @site.get(prefix)
     async def with_trailing_slash():
         return RedirectResponse(prefix + "/")

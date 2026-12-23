@@ -2,97 +2,552 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#17392d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="TruVue" />
+  <meta name="description" content="TruVue — Reconstruct, review, calibrate, and archive 3D scenes from overlapping photos or video." />
   <title>TruVue — Reconstruction workspace</title>
+  <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="truvue-mark.png" />
+  <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=accounts-1" />
+  <link rel="stylesheet" href="style.css?v=upgrade-3" />
 </head>
 <body data-page="capture">
+  <a class="skip-link" href="#workspace">Skip to main content</a>
   <div class="app-shell">
+    <!-- Top header (desktop + compact mobile) -->
     <header class="topbar">
-      <a class="brand" href="#/capture"><img class="brand-logo" src="truvue-mark.png" alt="" /> TruVue</a>
-      <nav aria-label="Workspace"><a href="#/capture" data-page-link="capture">Reconstruct</a><a href="#/review" data-page-link="review">3D review</a><a href="#/cases" data-page-link="cases">Cases</a><a href="#/guide" data-page-link="guide">Guide</a></nav>
-      <button class="primary" id="newScene">+ New reconstruction</button><button id="accountButton" type="button">Log in</button>
+      <a class="brand" href="#/capture" aria-label="TruVue home">
+        <img class="brand-logo" src="truvue-mark.png" alt="" width="38" height="38" />
+        <span class="brand-text">TruVue</span>
+      </a>
+      <nav class="top-nav" aria-label="Workspace">
+        <a href="#/capture" data-page-link="capture">Reconstruct<span class="nav-count" id="sceneNavCount" hidden>0</span></a>
+        <a href="#/review" data-page-link="review">3D review</a>
+        <a href="#/cases" data-page-link="cases">Cases</a>
+        <a href="#/guide" data-page-link="guide">Guide</a>
+      </nav>
+      <div class="topbar-actions">
+        <span class="offline-pill" id="offlineBadge" hidden>Offline</span>
+        <button class="topbar-ghost" id="installAppBtn" type="button" title="Install TruVue app">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+          <span>Install</span>
+        </button>
+        <button class="topbar-primary" id="newScene" type="button">+ New</button>
+        <button class="account-btn" id="accountButton" type="button">Log in</button>
+      </div>
     </header>
+
     <main class="main" id="workspace">
-      <section class="panel site-guide" id="siteGuide" hidden aria-label="TruVue guide">
-        <h2>Getting started</h2>
-        <p>Follow these steps to reconstruct and inspect a scene.</p>
-        <ol>
-          <li><strong>Prepare captures.</strong> Take overlapping photos from different angles around a stationary object. Keep lighting steady and avoid blurry frames.</li>
-          <li><strong>Reconstruct.</strong> <a href="#/capture">Open Reconstruct</a>, add photos or video, select frames if needed, and connect your GPU engine. Start reconstruction.</li>
-          <li><strong>Inspect.</strong> In <a href="#/review">3D review</a>, click a point to focus, right-drag to orbit, and scroll to zoom. Calibrate with a known distance before measuring.</li>
-          <li><strong>Save.</strong> <a href="#/cases">Open Cases</a>, create or select a case, and save your captures and result. Export a case backup if needed.</li>
-          <li><strong>Access your cases.</strong> Log in on the Cases page to upload a saved case to your account. On another device, log in and refresh your cases to download it.</li>
-        </ol>
-        <p>Reliability colors indicate relative support where scores are available. Mesh surfaces are inferred from points. Scale requires a known measurement.</p>
+      <!-- Shared page hero (hidden on full-page Account login view) -->
+      <section class="page-heading" id="pageHeading">
+        <div class="heading-copy">
+          <div class="heading-kicker" id="pageKicker">3D RECONSTRUCTION</div>
+          <h1 id="pageTitle">Reconstruction workspace</h1>
+          <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p>
+        </div>
+        <div class="heading-actions">
+          <button type="button" class="hero-secondary" id="trySampleHero">Try sample 3D model</button>
+          <button type="button" class="hero-primary" id="openSavedModel">Open saved 3D model ↗</button>
+        </div>
       </section>
-      <section class="page-heading">
-        <div class="heading-copy"><h1 id="pageTitle">Reconstruction workspace</h1>
-        <p id="pageDescription">Add overlapping photos or video to build a 3D scene for review.</p></div>
-        <button type="button" id="openSavedModel">Open saved 3D model ↗</button>
+
+      <!-- ============================================================
+           PAGE: ACCOUNT / FULL-SCREEN LOGIN & PRIVATE CLOUD DASHBOARD
+           ============================================================ -->
+      <section class="account-page" id="accountPanel" hidden aria-label="TruVue account">
+        <!-- Logged-out full-bleed split screen -->
+        <div class="auth-split" id="authSplit">
+          <div class="auth-showcase">
+            <div class="auth-showcase-grid" aria-hidden="true"></div>
+            <div class="auth-showcase-top">
+              <div class="auth-brand-row">
+                <img class="auth-logo" src="truvue-mark.png" alt="TruVue logo" width="52" height="52" />
+                <div>
+                  <span class="auth-brand-name">TruVue</span>
+                  <span class="auth-brand-tag">PRIVATE 3D WORKSPACE</span>
+                </div>
+              </div>
+              <h2>Every angle, verified<br />and kept private.</h2>
+              <p class="auth-lead">Sign in to store your reconstruction archives, measurements, and inspection snapshots in your own isolated cloud space—accessible from any device.</p>
+            </div>
+
+            <div class="auth-visual-card" aria-hidden="true">
+              <div class="visual-viewport">
+                <div class="visual-dots"></div>
+                <div class="visual-ring visual-ring-a"></div>
+                <div class="visual-ring visual-ring-b"></div>
+                <div class="visual-core"></div>
+                <div class="visual-label">CONFIDENCE · 94% SUPPORT</div>
+              </div>
+              <div class="visual-metrics">
+                <div><b>Dense 3D</b><span>Multi-view stereo</span></div>
+                <div><b>Calibrated</b><span>Real-world scale</span></div>
+                <div><b>Private</b><span>User-isolated RLS</span></div>
+              </div>
+            </div>
+
+            <ul class="auth-features">
+              <li>
+                <span class="auth-feat-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+                </span>
+                <div><strong>Cross-device case sync</strong><span>Upload saved cases up to 50 MB and restore them anywhere.</span></div>
+              </li>
+              <li>
+                <span class="auth-feat-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                </span>
+                <div><strong>Strictly private storage</strong><span>Row-level policies isolate every archive to your user ID.</span></div>
+              </li>
+              <li>
+                <span class="auth-feat-icon" aria-hidden="true">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/></svg>
+                </span>
+                <div><strong>Works offline too</strong><span>Local cases, viewer tools, and backups stay usable without signing in.</span></div>
+              </li>
+            </ul>
+
+            <p class="auth-trust-note">No secret keys are embedded in this site. Passwords are sent directly to Supabase Auth.</p>
+          </div>
+
+          <div class="auth-form-pane">
+            <div class="auth-card">
+              <div class="auth-card-head">
+                <div class="section-kicker" id="authKicker">ACCOUNT ACCESS</div>
+                <h1 id="authHeading">Welcome back</h1>
+                <p id="authSubtitle">Log in to access your private cloud cases.</p>
+              </div>
+
+              <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+                <button type="button" class="auth-tab selected" id="tabLogin" role="tab" aria-selected="true">Log in</button>
+                <button type="button" class="auth-tab" id="tabSignUp" role="tab" aria-selected="false">Create account</button>
+              </div>
+
+              <p id="accountStatus" class="status-banner" role="status" aria-live="polite" hidden></p>
+
+              <form id="accountForm" novalidate>
+                <label class="field">
+                  <span>Email address</span>
+                  <input id="accountEmail" type="email" autocomplete="email" placeholder="you@example.com" required />
+                </label>
+
+                <label class="field">
+                  <span>Password</span>
+                  <div class="password-field">
+                    <input id="accountPassword" type="password" autocomplete="current-password" minlength="6" placeholder="At least 6 characters" required />
+                    <button class="password-toggle" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+                  </div>
+                </label>
+
+                <details class="key-details" id="keyDetails" open>
+                  <summary id="keyDetailsSummary">Supabase project key</summary>
+                  <label class="field">
+                    <span class="sr-only">Supabase publishable key</span>
+                    <input id="accountKey" autocomplete="off" placeholder="sb_publishable_…" required />
+                    <small class="field-hint">Use your project’s public <strong>publishable</strong> key from the Supabase dashboard. Never enter a secret or service role key.</small>
+                  </label>
+                </details>
+
+                <div class="auth-submit-row">
+                  <button class="primary auth-submit" id="signInSubmit" type="submit">Log in to TruVue</button>
+                  <button class="primary auth-submit" id="signUp" type="button" hidden>Create private account</button>
+                </div>
+              </form>
+
+              <div class="auth-card-foot">
+                <a class="inline-link" href="#/capture">Continue without an account →</a>
+                <a class="inline-link" href="#/guide">Read account guide</a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Signed-in full-page dashboard -->
+        <div class="account-dashboard" id="accountDashboard" hidden>
+          <div class="panel dashboard-hero">
+            <div class="dashboard-identity">
+              <div class="avatar-circle" id="accountAvatar" aria-hidden="true">U</div>
+              <div>
+                <div class="section-kicker">PRIVATE ACCOUNT ACTIVE</div>
+                <h1 id="accountEmailTitle">Your account</h1>
+                <p id="accountSignedInMeta">Your cloud cases are isolated to your user ID via Supabase row-level security.</p>
+              </div>
+            </div>
+            <div class="dashboard-hero-actions">
+              <button class="view-tool" id="dashGoCases" type="button">Manage local cases</button>
+              <button class="view-tool danger-button" id="signOut" type="button" hidden>Log out</button>
+            </div>
+          </div>
+
+          <p id="accountDashStatus" class="status-banner" role="status" aria-live="polite" hidden></p>
+
+          <div class="dashboard-stats">
+            <article class="panel stat-card">
+              <span class="stat-label">Cloud cases</span>
+              <b id="statCloudCount">0</b>
+              <small>Synced to your private space</small>
+            </article>
+            <article class="panel stat-card">
+              <span class="stat-label">Local cases</span>
+              <b id="statLocalCount">0</b>
+              <small>Stored in this browser for your account</small>
+            </article>
+            <article class="panel stat-card">
+              <span class="stat-label">Archive limit</span>
+              <b>50 MB</b>
+              <small>Maximum per uploaded case archive</small>
+            </article>
+          </div>
+
+          <div class="dashboard-grid" id="accountCaseActions" hidden>
+            <section class="panel dashboard-card">
+              <div class="case-heading">
+                <div>
+                  <div class="section-kicker">CLOUD LIBRARY</div>
+                  <h2>Your cloud cases</h2>
+                </div>
+                <button class="view-tool" id="listAccountCases" type="button">Refresh</button>
+              </div>
+              <p class="panel-note">Download a cloud copy into this browser, then open it on the Cases page.</p>
+              <div id="accountCaseList" class="case-list"></div>
+            </section>
+
+            <section class="panel dashboard-card">
+              <div class="section-kicker">SYNC &amp; PRIVACY</div>
+              <h2>Upload &amp; controls</h2>
+              <p class="panel-note" id="dashActiveCaseNote">Open a saved case on the Cases page to upload its latest saved snapshot to your cloud account.</p>
+              <div class="case-actions">
+                <button class="primary" id="syncAccountCase" type="button" disabled>Upload open case</button>
+                <a class="view-tool button-link" href="#/cases">Open Cases workspace</a>
+              </div>
+              <div class="privacy-box">
+                <strong>Privacy controls</strong>
+                <ul>
+                  <li>Local browser storage is keyed separately to your user ID.</li>
+                  <li>Logging out clears active view captures and returns to guest storage.</li>
+                  <li>Cloud archives require a valid session and never expose other users’ data.</li>
+                </ul>
+                <button class="text-button danger-text" id="forgetAccountKey" type="button">Forget saved publishable key</button>
+              </div>
+            </section>
+          </div>
+        </div>
       </section>
+
+      <!-- ============================================================
+           PAGE: SITE GUIDE
+           ============================================================ -->
+      <section class="site-guide" id="siteGuide" hidden aria-label="TruVue guide">
+        <div class="guide-jump" role="navigation" aria-label="Guide sections">
+          <a href="#guide-workflow">Workflow</a>
+          <a href="#guide-capture">Capture tips</a>
+          <a href="#guide-controls">3D controls</a>
+          <a href="#guide-modes">Quality modes</a>
+          <a href="#guide-install">Install app</a>
+          <a href="#guide-faq">FAQ</a>
+        </div>
+
+        <div class="panel guide-intro" id="guide-workflow">
+          <div class="section-kicker">END-TO-END WORKFLOW</div>
+          <h2>From photos to reviewed 3D case in five steps</h2>
+          <p>Everything you need to capture, reconstruct, inspect, measure, and archive a scene safely.</p>
+          <ol class="guide-steps">
+            <li>
+              <div>
+                <strong>Prepare overlapping captures</strong>
+                <p>Photograph a stationary object or scene from overlapping angles in steady lighting. Aim for 60–80% overlap between neighboring views.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Add media &amp; choose settings</strong>
+                <p>Open <a href="#/capture">Reconstruct</a>, add 3–60 photos or extract frames from a short video, pick a quality mode, and connect your GPU engine.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Refine AI object masks (optional)</strong>
+                <p>Enable <em>Review AI background removal</em> to remove clutter. Use the upgraded mask editor with <strong>Cutout preview</strong>, <strong>Zoom</strong>, <strong>Undo/Redo</strong>, and the filmstrip to verify every photo.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Inspect, calibrate &amp; measure in 3D</strong>
+                <p>In <a href="#/review">3D review</a>, switch between Reliability, Photo colors, and Neutral views. Calibrate scale using a known length before taking measurements or capturing report views.</p>
+              </div>
+            </li>
+            <li>
+              <div>
+                <strong>Save cases &amp; sync privately</strong>
+                <p>Open <a href="#/cases">Cases</a> to organize versions and export <code>.truvuecase</code> backups. Sign in on <a href="#/account">Account</a> to keep private cloud copies across devices.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+
+        <div class="guide-grid" id="guide-capture">
+          <article class="panel guide-card guide-do">
+            <div class="section-kicker">BEST PRACTICES</div>
+            <h3>Do this for stronger 3D results</h3>
+            <ul class="check-list">
+              <li>Keep the subject completely still during capture.</li>
+              <li>Move slowly around the object in overlapping steps.</li>
+              <li>Include wide context shots plus closer detail shots.</li>
+              <li>Use even, diffuse daylight or consistent indoor lighting.</li>
+              <li>Place a ruler or known object in view for scale calibration.</li>
+            </ul>
+          </article>
+          <article class="panel guide-card guide-dont">
+            <div class="section-kicker">AVOID</div>
+            <h3>Common causes of missing geometry</h3>
+            <ul class="cross-list">
+              <li>Standing in one spot and pivoting without moving sideways.</li>
+              <li>Motion blur from walking too fast during video capture.</li>
+              <li>Strong glare, mirrors, glass, or blank shiny surfaces.</li>
+              <li>Dramatic lighting shifts or moving people/trees in frame.</li>
+              <li>Too few overlapping photos covering corners and top surfaces.</li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="guide-grid" id="guide-controls">
+          <article class="panel guide-card">
+            <div class="section-kicker">3D VIEWPORT</div>
+            <h3>Navigation &amp; shortcuts</h3>
+            <dl class="controls-list">
+              <div><dt>Left-click a point</dt><dd>Focus orbit pivot (or pick calibration/measure endpoints)</dd></div>
+              <div><dt>Drag (mouse or 1 finger)</dt><dd>Orbit around the focused point</dd></div>
+              <div><dt>Scroll / Pinch</dt><dd>Zoom in and out smoothly</dd></div>
+              <div><dt>Arrow keys</dt><dd>Rotate scene when canvas is focused</dd></div>
+              <div><dt>+ / − keys</dt><dd>Zoom in and out</dd></div>
+              <div><dt>? key</dt><dd>Open full keyboard shortcuts sheet</dd></div>
+              <div><dt>Escape</dt><dd>Exit expanded viewer or close dialogs</dd></div>
+            </dl>
+          </article>
+
+          <article class="panel guide-card" id="guide-modes">
+            <div class="section-kicker">QUALITY PROFILES</div>
+            <h3>Choosing a reconstruction mode</h3>
+            <div class="mode-table">
+              <div class="mode-row"><strong>Quick preview</strong><span>960 px cap · 5 neighbor views. Fastest way to check photo overlap and framing.</span></div>
+              <div class="mode-row"><strong>Balanced (default)</strong><span>1280 px cap · 7 neighbor views · 3 iterations. Recommended for everyday inspections.</span></div>
+              <div class="mode-row"><strong>High detail</strong><span>2400 px cap · 12 neighbor views · 8 iterations. Best for sharp photo sets; slower GPU run.</span></div>
+            </div>
+          </article>
+        </div>
+
+        <article class="panel guide-install-card" id="guide-install">
+          <div>
+            <div class="section-kicker">INSTALL AS AN APP</div>
+            <h2>Use TruVue on desktop and mobile</h2>
+            <p>Install TruVue to launch it like a native app with offline access to saved local models, cases, and this guide.</p>
+            <div class="install-platforms">
+              <div><strong>Android / Chrome / Edge</strong><span>Tap <em>Install TruVue</em> or use browser menu → <em>Install app</em>.</span></div>
+              <div><strong>iPhone / iPad (Safari)</strong><span>Tap <em>Share</em> → <em>Add to Home Screen</em>.</span></div>
+              <div><strong>Offline support</strong><span>The 3D viewer, local cases, and sample model work offline once installed.</span></div>
+            </div>
+          </div>
+          <div class="guide-install-actions">
+            <button type="button" class="primary" id="guideInstallBtn">Install TruVue</button>
+            <button type="button" class="view-tool" id="guideTrySample">Try sample 3D model</button>
+          </div>
+        </article>
+
+        <div class="panel guide-faq" id="guide-faq">
+          <div class="section-kicker">TROUBLESHOOTING &amp; FAQ</div>
+          <h2>Common questions</h2>
+          <div class="faq-list">
+            <details>
+              <summary>Do I need a GPU to open TruVue or review saved models?</summary>
+              <p>No. You can import saved <code>.ply</code> or <code>.json</code> models, try the built-in sample cloud, calibrate scale, measure distances, generate reports, and manage local cases completely without a GPU engine.</p>
+            </details>
+            <details>
+              <summary>What do the reliability colors mean?</summary>
+              <p>Reliability colors (red → amber → green) rank the relative point-support or error scores carried inside the file. They highlight areas with weaker vs. stronger support, and are <strong>not</strong> calibrated accuracy probabilities.</p>
+            </details>
+            <details>
+              <summary>Why didn’t all of my photos register during reconstruction?</summary>
+              <p>Camera pose matching needs clear overlapping texture across consecutive images. Check for blurry frames, big angle jumps, glare, or moving backgrounds, and try adding bridging photos between viewpoints.</p>
+            </details>
+            <details>
+              <summary>How is the surface mesh different from original points?</summary>
+              <p>The optional surface mesh is inferred from the point cloud to make shapes easier to read visually. It can bridge gaps without real photo measurements—always keep the original points for measurement and verification.</p>
+            </details>
+            <details>
+              <summary>Is my account data private?</summary>
+              <p>Yes. Cloud case rows and storage objects use Supabase user-ID row-level security policies. Local browser IndexedDB stores are also isolated per signed-in user ID. Never paste a secret or service role key into the site.</p>
+            </details>
+          </div>
+        </div>
+
+        <article class="panel guide-note">
+          <div class="section-kicker">ACCURACY DISCLAIMER</div>
+          <p>Photo-based reconstructions have no guaranteed real-world size until calibrated with a known reference distance. Straight-line measurement accuracy depends on reconstruction quality, lighting, overlap, and endpoint selection.</p>
+        </article>
+      </section>
+
+      <!-- Active case strip on Capture page -->
       <div class="case-context" id="caseContext">
         <span id="captureCaseLabel">No case selected</span>
-        <a href="#/cases">Manage cases →</a>
+        <a class="inline-link" href="#/cases">Manage cases →</a>
       </div>
-      <section class="panel case-panel" id="cases" aria-labelledby="caseHeading">
-        <div class="case-heading"><div><div class="section-kicker">CASE WORKSPACE</div><h2 id="caseHeading">Saved cases</h2></div><button class="view-tool" id="newCase" type="button">+ New case</button></div>
-        <p id="caseStorageInfo">Cases and files are saved in this browser on this device.</p>
-        <form id="caseForm" class="case-form" hidden>
-          <label>Case name<input id="caseName" required maxlength="120" placeholder="Vehicle inspection" /></label>
-          <label>Reference<input id="caseReference" maxlength="80" placeholder="Optional reference" /></label>
-          <label>Date<input id="caseDate" type="date" required /></label>
-          <button class="primary" type="submit">Create case</button><button class="view-tool" id="cancelCase" type="button">Cancel</button>
-        </form>
-        <label class="case-search">Search cases<input id="caseSearch" type="search" placeholder="Name or reference" /></label>
-        <div id="caseList" class="case-list"></div>
-        <div class="case-active"><span id="activeCaseLabel">No case open</span><div class="case-actions"><button class="primary" id="caseReconstruct" type="button" disabled>Reconstruct in case</button><button class="view-tool" id="saveCase" type="button" disabled>Save current captures and result</button><button class="view-tool" id="exportCase" type="button" disabled>Export case</button><button class="view-tool" id="deleteCase" type="button" disabled>Delete case</button><button class="view-tool" id="importCase" type="button">Import case or PLY</button><input id="caseInput" type="file" accept=".truvuecase,.ply" hidden /></div></div>
-        <p id="caseStatus" role="status"></p>
-        <div id="caseVersions" class="case-versions"></div>
-        <section class="account-panel" id="accountPanel">
-          <h3>Your account</h3>
-          <p id="accountStatus" role="status">Sign in to keep your cases in your own cloud space.</p>
-          <form id="accountForm">
-            <label>Supabase publishable key<input id="accountKey" autocomplete="off" placeholder="sb_publishable_…" required /></label>
-            <label>Email<input id="accountEmail" type="email" autocomplete="email" required /></label>
-            <label>Password<input id="accountPassword" type="password" autocomplete="current-password" minlength="6" required /></label>
-            <div class="case-actions"><button class="primary" type="submit">Log in</button><button id="signUp" type="button">Create account</button></div>
-          </form>
-          <button id="signOut" type="button" hidden>Log out</button>
-          <div id="accountCaseActions" hidden>
-            <button id="syncAccountCase" type="button">Upload open case</button>
-            <button id="listAccountCases" type="button">Refresh my cases</button>
-            <div id="accountCaseList" class="case-list"></div>
+
+      <!-- ============================================================
+           PAGE: CASES
+           ============================================================ -->
+      <section class="case-panel" id="cases" aria-labelledby="caseHeading">
+        <div class="panel cloud-sync-banner" id="casesCloudBanner">
+          <div class="cloud-sync-copy">
+            <div class="section-kicker">PRIVATE CLOUD SYNC</div>
+            <strong id="cloudBannerTitle">Sync cases across devices</strong>
+            <p id="cloudBannerDesc">Sign in on the dedicated Account page to keep private backups in your own Supabase space.</p>
           </div>
-        </section>
-        <details class="cloud-panel" id="legacyCloudPanel">
-          <summary>Cloud cases</summary>
-          <p>Copy saved cases between this browser and the cloud workspace.</p>
+          <div class="cloud-sync-actions">
+            <button class="primary" id="casesGoAccount" type="button">Log in / Account</button>
+          </div>
+        </div>
+
+        <div class="panel cases-main">
+          <div class="case-heading">
+            <div>
+              <div class="section-kicker">CASE LIBRARY</div>
+              <h2 id="caseHeading">Saved cases</h2>
+            </div>
+            <div class="case-heading-actions">
+              <button class="view-tool" id="importCase" type="button">Import .truvuecase / PLY</button>
+              <button class="primary" id="newCase" type="button">+ New case</button>
+              <input id="caseInput" type="file" accept=".truvuecase,.ply" hidden />
+            </div>
+          </div>
+          <p id="caseStorageInfo" class="panel-note">Cases and files are saved in this browser on this device.</p>
+
+          <form id="caseForm" class="case-form" hidden>
+            <label>Case name<input id="caseName" required maxlength="120" placeholder="Vehicle inspection" /></label>
+            <label>Reference<input id="caseReference" maxlength="80" placeholder="Optional reference" /></label>
+            <label>Date<input id="caseDate" type="date" required /></label>
+            <div class="case-form-actions">
+              <button class="primary" type="submit">Create case</button>
+              <button class="view-tool" id="cancelCase" type="button">Cancel</button>
+            </div>
+          </form>
+
+          <div class="case-toolbar">
+            <label class="case-search">
+              <span class="sr-only">Search cases</span>
+              <input id="caseSearch" type="search" placeholder="Search by name or reference…" />
+            </label>
+            <select id="caseSort" aria-label="Sort cases">
+              <option value="recent">Recently updated</option>
+              <option value="name">Name (A–Z)</option>
+              <option value="date">Case date</option>
+            </select>
+          </div>
+
+          <div id="caseList" class="case-list" aria-live="polite"></div>
+
+          <div class="case-active">
+            <div class="case-active-header">
+              <span id="activeCaseLabel" class="active-case-badge">No case open</span>
+              <button class="text-button" id="renameCase" type="button" hidden>Rename case</button>
+            </div>
+            <div class="case-actions">
+              <button class="primary" id="caseReconstruct" type="button" disabled>Reconstruct in case</button>
+              <button class="view-tool" id="saveCase" type="button" disabled>Save current captures &amp; result</button>
+              <button class="view-tool" id="exportCase" type="button" disabled>Export backup</button>
+              <button class="view-tool danger-button" id="deleteCase" type="button" disabled>Delete case</button>
+            </div>
+          </div>
+          <p id="caseStatus" role="status" aria-live="polite"></p>
+          <div id="caseVersions" class="case-versions"></div>
+        </div>
+
+        <details class="panel cloud-panel" id="legacyCloudPanel">
+          <summary>Self-hosted cloud workspace (advanced, logged out only)</summary>
+          <p>Copy saved cases between this browser and a self-hosted TruVue cloud service when logged out.</p>
           <div class="case-form">
             <label>Cloud service URL<input id="cloudUrl" type="url" placeholder="http://127.0.0.1:8000" /></label>
             <label>Workspace key<input id="cloudKey" type="password" autocomplete="off" placeholder="Engine session key" /></label>
           </div>
-          <div class="case-actions"><button class="view-tool" id="listCloudCases" type="button">Refresh cloud cases</button><button class="view-tool" id="uploadCloudCase" type="button" disabled>Upload saved case</button></div>
+          <div class="case-actions">
+            <button class="view-tool" id="listCloudCases" type="button">Refresh cloud cases</button>
+            <button class="view-tool" id="uploadCloudCase" type="button" disabled>Upload saved case</button>
+          </div>
           <div id="cloudCaseList" class="case-list"></div>
-          <p id="cloudStatus" role="status"></p>
+          <p id="cloudStatus" role="status" aria-live="polite"></p>
         </details>
       </section>
+
+      <!-- ============================================================
+           PAGE: 3D REVIEW & CAPTURE
+           ============================================================ -->
       <section class="content-grid">
         <article class="panel viewer-panel" id="review">
           <div class="panel-heading">
-            <div><div class="section-kicker">3D REVIEW</div><h2 id="sceneTitle">Scene viewer <span class="demo-tag"></span></h2></div>
-          <div class="viewer-tools" role="group" aria-label="Scene display controls"><button class="view-tool selected" id="reliabilityMode">Reliability</button><button class="view-tool" id="photoMode">Photo colors</button><button class="view-tool" id="neutralMode">Neutral</button><button class="view-tool" id="flipScene" aria-pressed="false" title="Turn the scene upside down or upright">Flip scene</button><button class="view-tool" id="resetView" title="Frame the cloud at the current angle">Fit scene</button><button class="view-tool" id="calibrateScale" aria-pressed="false" title="Set real-world scale from a known measurement">Calibrate scale</button><button class="view-tool" id="focusView" aria-pressed="false">Expand viewer</button></div>
+            <div class="scene-heading-copy">
+              <div class="section-kicker">3D REVIEW</div>
+              <h2 id="sceneTitle">Scene viewer <span class="demo-tag"></span></h2>
+            </div>
+            <div class="viewer-tools" role="toolbar" aria-label="Scene display controls">
+              <div class="tool-group" role="group" aria-label="Color mode">
+                <button class="view-tool selected" id="reliabilityMode" type="button">Reliability</button>
+                <button class="view-tool" id="photoMode" type="button">Photo colors</button>
+                <button class="view-tool" id="neutralMode" type="button">Neutral</button>
+              </div>
+              <div class="tool-group" role="group" aria-label="Scene tools">
+                <button class="view-tool" id="flipScene" type="button" aria-pressed="false" title="Turn the scene upside down or upright">Flip</button>
+                <button class="view-tool" id="resetView" type="button" title="Frame the cloud at the current angle">Fit</button>
+                <button class="view-tool" id="calibrateScale" type="button" aria-pressed="false" title="Set real-world scale from a known measurement">Calibrate scale</button>
+                <button class="view-tool" id="screenshotBtn" type="button" title="Save current 3D view as PNG" disabled>PNG</button>
+                <button class="view-tool" id="focusView" type="button" aria-pressed="false">Expand</button>
+                <button class="view-tool icon-tool" id="openShortcuts" type="button" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</button>
+              </div>
+            </div>
           </div>
-          <div class="viewer-stage" id="viewerStage" data-scored="false">
-            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Left-click a point to focus it. Right-drag to rotate around the focused point. Scroll to zoom."></canvas>
-            <div class="empty-view" id="emptyView"><span class="empty-crosshair" aria-hidden="true">⌖</span><b>No reconstruction loaded</b><p>Open an existing 3D result or create one from overlapping captures.</p><button class="stage-import-button" id="stageImport">Import 3D result</button><a class="empty-capture-link" href="#/capture">Go to reconstruction →</a></div>
-            <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div>
-            <div class="scene-scale" id="sceneScale" hidden aria-label="Scale bar"><span class="scene-scale-label" id="sceneScaleLabel"></span><span class="scene-scale-line" id="sceneScaleLine"><i></i><i></i></span><small id="sceneScaleNote">Uncalibrated coordinate units</small></div>
+
+          <div class="viewer-stage" id="viewerStage" data-scored="false" data-loaded="false" data-bg="forest">
+            <canvas id="sceneCanvas" tabindex="0" aria-label="3D point cloud. Left-click a point to focus it. Drag to orbit. Scroll or pinch to zoom."></canvas>
+            <div class="empty-view" id="emptyView">
+              <span class="empty-crosshair" aria-hidden="true">⌖</span>
+              <b>No reconstruction loaded</b>
+              <p>Import a saved PLY/JSON file, explore the built-in sample cloud, or create a scene from photos.</p>
+              <div class="empty-actions">
+                <button class="stage-import-button" id="stageImport" type="button">Import 3D result</button>
+                <button class="stage-sample-button" id="stageSample" type="button">Try sample model</button>
+              </div>
+              <a class="empty-capture-link" href="#/capture">Go to reconstruction →</a>
+            </div>
+
+            <div class="stage-top-left">
+              <div class="stage-corner top-left"><i></i> 3D VIEWPORT</div>
+              <div class="bg-switcher" role="group" aria-label="Viewport background">
+                <button type="button" class="bg-dot selected" data-bg-choice="forest" aria-label="Dark forest background" title="Dark forest"></button>
+                <button type="button" class="bg-dot" data-bg-choice="slate" aria-label="Neutral dark background" title="Slate dark"></button>
+                <button type="button" class="bg-dot" data-bg-choice="light" aria-label="Light studio background" title="Light studio"></button>
+              </div>
+            </div>
+
+            <div class="camera-presets" id="cameraPresets" role="group" aria-label="Camera angles">
+              <button type="button" data-preset="front" title="Front view">Front</button>
+              <button type="button" data-preset="back" title="Back view">Back</button>
+              <button type="button" data-preset="left" title="Left view">Left</button>
+              <button type="button" data-preset="right" title="Right view">Right</button>
+              <button type="button" data-preset="top" title="Top view">Top</button>
+              <button type="button" data-preset="iso" title="Isometric view">Iso</button>
+            </div>
+
+            <div class="scene-scale" id="sceneScale" hidden aria-label="Scale bar">
+              <span class="scene-scale-label" id="sceneScaleLabel"></span>
+              <span class="scene-scale-line" id="sceneScaleLine"><i></i><i></i></span>
+              <small id="sceneScaleNote">Uncalibrated coordinate units</small>
+            </div>
+
             <div class="viewer-navigation" role="group" aria-label="3D navigation">
               <button type="button" id="rotateLeft" aria-label="Rotate left" title="Rotate left">←</button>
               <button type="button" id="rotateUp" aria-label="Rotate up" title="Rotate up">↑</button>
@@ -103,12 +558,28 @@
               <button type="button" id="zoomOut" aria-label="Zoom out" title="Zoom out">−</button>
               <button type="button" id="resetOrientation" aria-label="Reset view and fit scene" title="Reset view and fit scene">⟳</button>
             </div>
-            <div class="stage-corner navigation-hint" id="viewHint">Left-click to focus · right-drag to orbit · scroll to zoom</div>
+            <div class="stage-corner navigation-hint" id="viewHint">Click to focus · drag to orbit · scroll/pinch to zoom</div>
             <div class="focus-reticle" id="focusReticle" aria-hidden="true"><span></span></div>
-            <div class="stage-note" id="stageNote"><span class="note-icon">✳</span><span></span></div>
+            <div class="stage-note" id="stageNote"><span class="note-icon" aria-hidden="true">✳</span><span></span></div>
           </div>
-          <div class="viewer-footer"><label class="size-control">Point size <input id="pointSize" type="range" min="0.5" max="2.5" step="0.1" value="1" disabled /></label><label class="geometry-control">Display <select id="geometryMode" disabled><option value="points">Original points</option><option value="surface">Surface mesh · inferred</option></select></label><div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div><div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div><div class="point-total"><b id="mappedPoints">0</b> points</div></div>
-          <details class="quality-summary"><summary>Reliability breakdown</summary>
+
+          <div class="viewer-footer">
+            <label class="size-control">Point size <input id="pointSize" type="range" min="0.5" max="2.5" step="0.1" value="1" disabled /></label>
+            <label class="geometry-control">Display
+              <select id="geometryMode" disabled>
+                <option value="points">Original points</option>
+                <option value="surface">Surface mesh · inferred</option>
+              </select>
+            </label>
+            <div class="legend-block">
+              <div class="legend-title">RELATIVE RELIABILITY <span class="info" title="Relative score only; not a calibrated probability">i</span></div>
+              <div class="legend"><div class="gradient-bar"></div><div class="legend-labels"><span>Lower</span><span>Higher</span></div></div>
+            </div>
+            <div class="point-total"><b id="mappedPoints">0</b> points</div>
+          </div>
+
+          <details class="quality-summary">
+            <summary>Reliability breakdown</summary>
             <label class="filter-control">Show points
               <select id="bandFilter" disabled>
                 <option value="all">All reliability bands</option>
@@ -124,99 +595,419 @@
             </div>
             <p id="qualityNote">Import a result with per-point confidence or error values to see its distribution.</p>
           </details>
-          <div class="result-controls" id="exports"><div class="result-file" id="resultFile"><span class="result-file-icon">◇</span><span id="resultFileText">No output file loaded</span></div><div class="result-actions"><label class="result-version-control" id="resultVersionControl" hidden>Result version <select id="resultVersion"><option value="latest">New reconstruction</option><option value="previous">Previous result</option></select></label><button class="text-button" id="clearResult" disabled>Clear result</button><button class="import-button report-button" id="downloadCloud" disabled>↓ Save 3D result</button><button class="import-button report-button" id="downloadMesh" disabled>↓ Save surface mesh</button><button class="import-button report-button" id="downloadReport" disabled>↓ Download report</button><button class="import-button" id="importResult">↑ Import 3D result</button><input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden /></div></div>
+
+          <div class="result-controls" id="exports">
+            <div class="result-file" id="resultFile"><span class="result-file-icon" aria-hidden="true">◇</span><span id="resultFileText">No output file loaded</span></div>
+            <div class="result-actions">
+              <label class="result-version-control" id="resultVersionControl" hidden>Version
+                <select id="resultVersion">
+                  <option value="latest">New reconstruction</option>
+                  <option value="previous">Previous result</option>
+                </select>
+              </label>
+              <button class="text-button" id="clearResult" type="button" disabled>Clear</button>
+              <button class="import-button report-button" id="downloadCloud" type="button" disabled>↓ Save 3D result</button>
+              <button class="import-button report-button" id="downloadMesh" type="button" disabled>↓ Save mesh</button>
+              <button class="import-button report-button" id="downloadReport" type="button" disabled>↓ JSON report</button>
+              <button class="import-button" id="importResult" type="button">↑ Import result</button>
+              <input id="resultInput" type="file" accept=".json,.ply,application/json,application/octet-stream" hidden />
+            </div>
+          </div>
+
           <section class="inspection-panel" aria-labelledby="inspectionHeading">
-            <div class="case-heading"><div><div class="section-kicker">INSPECTION</div><h2 id="inspectionHeading">Measurements and report</h2></div></div>
-            <p id="measurementHelp">Load a result and calibrate its scale to measure distances.</p>
-            <div class="case-actions"><button class="view-tool" id="measureDistance" type="button" disabled>Measure distance</button><button class="view-tool" id="captureView" type="button" disabled>Capture view</button></div>
-            <div id="measurementList" class="measurement-list"></div>
-            <label class="inspection-notes">Inspection notes<textarea id="inspectionNotes" rows="3" placeholder="Add observations for this result" disabled></textarea></label>
-            <div id="snapshotList" class="snapshot-list"></div>
-            <div class="case-actions"><button class="view-tool" id="saveInspection" type="button" disabled>Save inspection to case</button><button class="primary" id="caseReport" type="button" disabled>Download case report</button><a href="#/cases">Choose a case →</a></div>
-            <p id="inspectionStatus" role="status"></p>
+            <div class="case-heading">
+              <div>
+                <div class="section-kicker">INSPECTION</div>
+                <h2 id="inspectionHeading">Measurements and report</h2>
+              </div>
+            </div>
+            <div class="inspection-grid">
+              <div class="inspection-col">
+                <p id="measurementHelp">Load a result and calibrate its scale to measure distances.</p>
+                <div class="case-actions">
+                  <button class="view-tool" id="measureDistance" type="button" disabled>Measure distance</button>
+                  <button class="view-tool" id="captureView" type="button" disabled>Capture view</button>
+                </div>
+                <div id="measurementList" class="measurement-list"></div>
+                <div id="snapshotList" class="snapshot-list"></div>
+              </div>
+              <div class="inspection-col">
+                <label class="inspection-notes">Inspection notes<textarea id="inspectionNotes" rows="4" placeholder="Add observations for this result" disabled></textarea></label>
+                <div class="case-actions inspection-save-actions">
+                  <button class="view-tool" id="saveInspection" type="button" disabled>Save inspection to case</button>
+                  <button class="primary" id="caseReport" type="button" disabled>Download case report</button>
+                  <a class="inline-link" href="#/cases">Choose a case →</a>
+                </div>
+                <p id="inspectionStatus" role="status" aria-live="polite"></p>
+              </div>
+            </div>
           </section>
         </article>
 
+        <!-- Capture page layout -->
         <aside class="right-column">
-          <article class="panel upload-panel" id="captures"><h2>Scene captures</h2><p class="panel-copy">Add overlapping photos or a steady video of the same vehicle or scene.</p>
-            <label class="dropzone" id="dropzone" for="mediaInput" tabindex="0" role="button"><input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden /><span class="upload-icon">↑</span><b>Drop scene photos here</b><span>or <u>browse from your device</u></span><small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small></label>
-            <div class="video-capture-action"><button type="button" class="view-tool" id="addVideo">Select a video</button><input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden /><small>MP4, MOV, or WEBM · up to 2 minutes</small></div>
+          <div class="readiness-bar" aria-label="Reconstruction readiness">
+            <div class="readiness-step" id="readyPhotos"><i>1</i><span>3+ overlapping photos</span></div>
+            <div class="readiness-sep" aria-hidden="true">→</div>
+            <div class="readiness-step" id="readyEngine"><i>2</i><span>GPU engine connected</span></div>
+            <div class="readiness-sep" aria-hidden="true">→</div>
+            <div class="readiness-step" id="readyRun"><i>3</i><span>Reconstruct 3D</span></div>
+          </div>
+
+          <article class="panel upload-panel" id="captures">
+            <div class="upload-head">
+              <div>
+                <div class="section-kicker">CAPTURE INPUT</div>
+                <h2>Scene captures</h2>
+              </div>
+              <span class="pill-tag">3–60 photos</span>
+            </div>
+            <p class="panel-copy">Add overlapping photos or a steady video of the same vehicle or scene.</p>
+
+            <label class="dropzone" id="dropzone" for="mediaInput" tabindex="0" role="button" aria-label="Drop scene photos here or browse from your device">
+              <input id="mediaInput" type="file" accept="image/jpeg,image/png,image/webp,image/tiff,.jpg,.jpeg,.png,.webp,.tif,.tiff" multiple hidden />
+              <span class="upload-icon" aria-hidden="true">↑</span>
+              <b>Drop scene photos here</b>
+              <span>or <u>browse from your device</u></span>
+              <small>JPG, PNG, WEBP, TIFF · up to 150 MB each</small>
+            </label>
+
+            <div class="capture-media-actions">
+              <button type="button" class="view-tool" id="takePhoto">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+                <span>Take photo</span>
+              </button>
+              <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden />
+              <button type="button" class="view-tool" id="addVideo">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+                <span>Select a video</span>
+              </button>
+              <input id="videoInput" type="file" accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v" hidden />
+              <small>Video: MP4, MOV, or WEBM · up to 2 min, 500 MB</small>
+            </div>
+
             <div class="engine-setup">
-              <details id="manualEngineSettings" open><summary>GPU connection</summary>
-              <label>GPU engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
-              <label>Session key<input id="engineKey" type="password" placeholder="Paste the engine key" autocomplete="off" /></label>
+              <details id="manualEngineSettings" open>
+                <summary>
+                  <span>GPU connection</span>
+                  <span class="engine-dot" id="engineConnBadge" data-state="idle">Not checked</span>
+                </summary>
+                <div class="engine-fields">
+                  <p class="field-hint">Only needed to run a new reconstruction. Viewing saved 3D models, trying the sample cloud, and managing cases work without a GPU engine.</p>
+                  <label>GPU engine URL<input id="engineUrl" type="url" inputmode="url" placeholder="https://your-temporary-engine.trycloudflare.com" autocomplete="url" /></label>
+                  <label>Session key<input id="engineKey" type="password" placeholder="Paste the engine key" autocomplete="off" /></label>
+                  <div class="engine-check-row">
+                    <button type="button" class="view-tool" id="checkEngineBtn">Check GPU connection</button>
+                    <small id="engineCheckHint" aria-live="polite"></small>
+                  </div>
+                </div>
               </details>
-              <label>Reconstruction mode
+
+              <label class="field">
+                <span>Reconstruction mode</span>
                 <select id="reconstructionProfile">
-                  <option value="balanced">Balanced</option>
+                  <option value="balanced">Balanced (recommended)</option>
                   <option value="quick">Quick preview</option>
                   <option value="detail">High detail · slower, finer detail</option>
                 </select>
+                <small class="field-hint" id="modeHint">1280 px cap · up to 7 neighboring views · good balance of speed and detail.</small>
               </label>
-              <label class="focus-option"><input id="isolateForeground" type="checkbox" /><span><b>Review AI background removal</b><small>Preview each mask, brush to keep or remove areas, then approve before reconstruction. Original photos stay unchanged.</small></span></label>
-              <button class="primary reconstruct-button" id="reconstructButton" disabled>Reconstruct from photos</button>
-              <p class="engine-status" id="engineStatus" role="status">Connect the GPU engine, then select at least three overlapping photos.</p>
+
+              <label class="focus-option">
+                <input id="isolateForeground" type="checkbox" />
+                <span>
+                  <b>Review AI background removal <span class="mini-badge">Enhanced editor</span></b>
+                  <small>Preview AI masks with cutout view, zoom, undo/redo, live brush ring, and filmstrip before reconstruction. Original photos stay unchanged.</small>
+                </span>
+              </label>
+
+              <button class="primary reconstruct-button" id="reconstructButton" type="button" disabled>Reconstruct from photos</button>
+              <p class="engine-status" id="engineStatus" role="status" aria-live="polite">Connect the GPU engine, then select at least three overlapping photos.</p>
             </div>
-            <div class="upload-foot"><span class="lock-icon">◇</span> Photos upload after you start; AI masks pause for your review before reconstruction.</div>
+            <div class="upload-foot"><span class="lock-icon" aria-hidden="true">◇</span> Photos upload only after you click Reconstruct.</div>
           </article>
-          <details class="panel capture-guide">
-            <summary>Capture tips</summary>
-            <ul>
-              <li>Start with wide views and move around in small steps.</li>
-              <li>For vehicle damage, take closer views that overlap with the wider photos.</li>
-              <li>Keep the scene still, use even lighting, and avoid glare.</li>
-            </ul>
-          </details>
-        <section class="panel files-panel"><div class="files-heading"><div><h2>Selected photos <span class="file-count" id="fileCount">0</span></h2></div><button class="text-button" id="clearFiles" disabled>Clear captures</button></div><div id="fileList" class="file-list empty-files"><span class="empty-icon">▧</span><span>Your selected scene photos will appear here.</span></div><div class="capture-status" id="captureStatus">No captures selected.</div></section>
+
+          <div class="capture-side">
+            <section class="panel files-panel" aria-labelledby="selectedPhotosHeading">
+              <div class="files-heading">
+                <h2 id="selectedPhotosHeading">Selected photos <span class="file-count" id="fileCount">0</span></h2>
+                <div class="files-heading-actions">
+                  <div class="view-toggle" role="group" aria-label="Photo list layout">
+                    <button type="button" class="toggle-chip selected" id="viewListBtn" aria-pressed="true" title="List view">List</button>
+                    <button type="button" class="toggle-chip" id="viewGridBtn" aria-pressed="false" title="Grid view">Grid</button>
+                  </div>
+                  <button class="text-button" id="clearFiles" type="button" disabled>Clear</button>
+                </div>
+              </div>
+              <div class="capacity-track" aria-hidden="true"><i id="capacityFill"></i></div>
+              <div id="fileList" class="file-list empty-files">
+                <span class="empty-icon" aria-hidden="true">▧</span>
+                <span>Your selected scene photos will appear here.</span>
+              </div>
+              <div class="capture-status" id="captureStatus" aria-live="polite">No captures selected.</div>
+            </section>
+
+            <details class="panel capture-guide" open>
+              <summary>Quick capture tips</summary>
+              <ul>
+                <li>Start with wide views and move around in small overlapping steps.</li>
+                <li>For vehicle damage, add closer views that overlap with wider photos.</li>
+                <li>Keep the scene still, use even lighting, and avoid glare.</li>
+              </ul>
+              <a class="inline-link tip-guide-link" href="#/guide">Open full guide →</a>
+            </details>
+          </div>
         </aside>
       </section>
     </main>
-  <dialog class="mask-review-dialog" id="maskReviewDialog" aria-labelledby="maskReviewTitle">
-    <div class="mask-review-card">
-      <header><div><div class="section-kicker">AI OBJECT MASKS</div><h2 id="maskReviewTitle">Review background removal</h2></div><button type="button" class="mask-close" id="maskClose" aria-label="Close mask review">×</button></header>
-      <p class="mask-review-copy">Green areas stay in the reconstruction. Red areas are ignored. Original photos and automatic masks remain saved separately; mask edits never overwrite a 3D result already open in the viewer.</p>
-      <div class="mask-preview-wrap"><canvas id="maskPreview" aria-label="Photo preview with AI foreground mask"></canvas></div>
-      <div class="mask-review-controls">
-        <button type="button" class="view-tool" id="maskPrevious">← Previous</button><span id="maskPhotoCounter">Photo 1 of 1</span><button type="button" class="view-tool" id="maskNext">Next →</button>
+
+    <!-- Footer (desktop / tablet) -->
+    <footer class="site-footer">
+      <div class="footer-inner">
+        <span class="footer-brand">TruVue · 3D Reconstruction &amp; Review</span>
+        <nav aria-label="Footer">
+          <a href="#/capture">Reconstruct</a>
+          <a href="#/review">3D review</a>
+          <a href="#/cases">Cases</a>
+          <a href="#/guide">Guide</a>
+          <a href="#/account">Account</a>
+        </nav>
+        <small>Reliability colors are relative support ranks. Real-world measurements require scale calibration.</small>
       </div>
-      <div class="mask-brush-controls" role="group" aria-label="Mask correction tools"><span>Brush:</span><button type="button" class="view-tool selected" id="maskKeep" aria-pressed="true">Keep object</button><button type="button" class="view-tool" id="maskRemove" aria-pressed="false">Remove background</button><label>Size <input type="range" id="maskBrushSize" min="8" max="100" value="34" /></label><button type="button" class="view-tool" id="maskReset">Reset this photo</button></div>
-      <p class="mask-review-status" id="maskReviewStatus" role="status">Paint over areas to correct the AI mask.</p>
-      <footer><button type="button" class="view-tool" id="maskCancel">Cancel</button><button type="button" class="primary" id="maskApprove">Use masks &amp; reconstruct</button></footer>
+    </footer>
+
+    <!-- Mobile sticky bottom app bar -->
+    <nav class="mobile-nav" aria-label="Mobile navigation">
+      <a href="#/capture" data-page-link="capture">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span>Capture</span>
+      </a>
+      <a href="#/review" data-page-link="review">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+        <span>3D</span>
+      </a>
+      <a href="#/cases" data-page-link="cases">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <span>Cases</span>
+      </a>
+      <a href="#/guide" data-page-link="guide">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <span>Guide</span>
+      </a>
+      <a href="#/account" data-page-link="account">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+        <span>Account</span>
+      </a>
+    </nav>
+
+    <!-- ============================================================
+         PRO AI MASK REVIEW EDITOR DIALOG
+         ============================================================ -->
+    <dialog class="mask-review-dialog" id="maskReviewDialog" aria-labelledby="maskReviewTitle">
+      <div class="mask-review-card">
+        <header class="mask-editor-header">
+          <div>
+            <div class="section-kicker">AI OBJECT MASK STUDIO</div>
+            <h2 id="maskReviewTitle">Refine foreground masks</h2>
+          </div>
+          <div class="mask-view-modes" role="group" aria-label="Mask preview mode">
+            <button type="button" class="mask-mode-btn selected" data-mask-view="overlay" aria-pressed="true">Overlay</button>
+            <button type="button" class="mask-mode-btn" data-mask-view="cutout" aria-pressed="false">Cutout</button>
+            <button type="button" class="mask-mode-btn" data-mask-view="mask" aria-pressed="false">Mask</button>
+            <button type="button" class="mask-mode-btn" data-mask-view="original" aria-pressed="false">Original</button>
+          </div>
+          <button type="button" class="mask-close" id="maskClose" aria-label="Close mask review">×</button>
+        </header>
+
+        <div class="mask-stage-shell">
+          <div class="mask-preview-wrap" id="maskPreviewWrap">
+            <div class="mask-canvas-stage" id="maskCanvasStage">
+              <canvas id="maskPreview" aria-label="Photo preview with AI foreground mask"></canvas>
+              <div class="mask-brush-cursor" id="maskBrushCursor" aria-hidden="true"></div>
+            </div>
+          </div>
+          <div class="mask-zoom-controls" role="group" aria-label="Mask zoom">
+            <button type="button" id="maskZoomOut" aria-label="Zoom out">−</button>
+            <span id="maskZoomLabel">100%</span>
+            <button type="button" id="maskZoomIn" aria-label="Zoom in">+</button>
+            <button type="button" id="maskZoomFit" title="Fit photo">Fit</button>
+          </div>
+          <div class="mask-photo-badge">
+            <span id="maskPhotoCounter">Photo 1 of 1</span>
+            <span class="edited-pill" id="maskEditedBadge" hidden>Edited</span>
+          </div>
+        </div>
+
+        <div class="mask-filmstrip" id="maskFilmstrip" role="group" aria-label="Photos in set"></div>
+
+        <div class="mask-toolbar">
+          <div class="mask-brush-controls" role="group" aria-label="Mask correction tools">
+            <button type="button" class="view-tool keep-btn selected" id="maskKeep" aria-pressed="true">Keep object</button>
+            <button type="button" class="view-tool remove-btn" id="maskRemove" aria-pressed="false">Remove bg</button>
+            <label class="mask-slider">Size <input type="range" id="maskBrushSize" min="6" max="120" value="34" /><span id="maskSizeValue">34</span></label>
+            <label class="mask-slider">Opacity <input type="range" id="maskOpacity" min="15" max="90" value="55" /></label>
+          </div>
+          <div class="mask-history-controls">
+            <button type="button" class="view-tool" id="maskUndo" disabled title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button type="button" class="view-tool" id="maskRedo" disabled title="Redo (Ctrl+Y)">↷ Redo</button>
+            <button type="button" class="view-tool" id="maskReset">Reset photo</button>
+          </div>
+        </div>
+
+        <div class="mask-nav-status">
+          <div class="mask-prev-next">
+            <button type="button" class="view-tool" id="maskPrevious">← Previous</button>
+            <button type="button" class="view-tool" id="maskNext">Next →</button>
+          </div>
+          <p class="mask-review-status" id="maskReviewStatus" role="status">Green stays in the 3D model; red is ignored. Keys: K keep · R remove · [ ] size · Ctrl+Z undo.</p>
+        </div>
+
+        <footer>
+          <button type="button" class="view-tool" id="maskCancel">Cancel</button>
+          <button type="button" class="primary" id="maskApprove">Approve masks &amp; reconstruct</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <!-- Video frame review dialog -->
+    <dialog class="frame-review-dialog" id="frameReviewDialog" aria-labelledby="frameReviewTitle">
+      <div class="frame-review-card">
+        <header>
+          <div><div class="section-kicker">VIDEO FRAME SELECTION</div><h2 id="frameReviewTitle">Review candidate frames</h2></div>
+          <button type="button" class="mask-close" id="frameReviewClose" aria-label="Close frame review">×</button>
+        </header>
+        <p class="mask-review-copy">Frames were sampled for sharpness and visual change. Keep clear overlapping views with varied angles; remove blurry or duplicate frames.</p>
+        <p class="frame-review-status" id="frameReviewStatus" role="status"></p>
+        <div class="frame-review-actions">
+          <button type="button" class="view-tool" id="selectAllFrames">Select all</button>
+          <button type="button" class="view-tool" id="selectNoFrames">Clear selection</button>
+          <span id="frameReviewCount"></span>
+        </div>
+        <div class="frame-review-grid" id="frameReviewGrid"></div>
+        <footer>
+          <button type="button" class="view-tool" id="cancelFrameReview">Cancel</button>
+          <button type="button" class="primary" id="addSelectedFrames">Add selected frames</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <!-- Photo lightbox preview dialog -->
+    <dialog class="photo-preview-dialog" id="photoPreviewDialog" aria-labelledby="photoPreviewTitle">
+      <div class="photo-preview-card">
+        <header>
+          <div>
+            <div class="section-kicker">PHOTO PREVIEW</div>
+            <h2 id="photoPreviewTitle">Photo</h2>
+          </div>
+          <button type="button" class="mask-close" id="photoPreviewClose" aria-label="Close preview">×</button>
+        </header>
+        <div class="photo-preview-frame"><img id="photoPreviewImg" alt="" /></div>
+        <footer>
+          <small id="photoPreviewMeta"></small>
+          <div class="case-actions">
+            <button type="button" class="view-tool" id="photoPreviewPrev">← Prev</button>
+            <button type="button" class="view-tool" id="photoPreviewNext">Next →</button>
+            <button type="button" class="view-tool danger-button" id="photoPreviewRemove">Remove</button>
+          </div>
+        </footer>
+      </div>
+    </dialog>
+
+    <!-- Install instructions dialog (for iOS / browsers without native prompt) -->
+    <dialog class="calibration-dialog" id="installDialog" aria-labelledby="installTitle">
+      <div class="calibration-card">
+        <div class="dialog-head-row">
+          <h2 id="installTitle">Install TruVue</h2>
+          <button type="button" class="mask-close" id="installDialogClose" aria-label="Close install instructions">×</button>
+        </div>
+        <div class="install-dialog-brand">
+          <img src="truvue-mark.png" alt="" width="44" height="44" />
+          <div><strong>TruVue App</strong><small>Launch straight from your home screen or desktop</small></div>
+        </div>
+        <ol class="install-steps">
+          <li><strong>iPhone / iPad (Safari):</strong> Tap the <em>Share</em> icon, then choose <em>Add to Home Screen</em>.</li>
+          <li><strong>Android (Chrome):</strong> Open the <em>⋮</em> menu, then tap <em>Install app</em> or <em>Add to Home screen</em>.</li>
+          <li><strong>Desktop (Chrome / Edge):</strong> Click the install icon in the address bar, or open menu → <em>Install TruVue</em>.</li>
+        </ol>
+        <p class="calibration-note">Once installed, saved local models, cases, and this guide work offline.</p>
+        <footer>
+          <button type="button" class="primary" id="installDialogDone">Got it</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <!-- Keyboard shortcuts dialog -->
+    <dialog class="calibration-dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
+      <div class="calibration-card">
+        <div class="dialog-head-row">
+          <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+          <button type="button" class="mask-close" id="shortcutsClose" aria-label="Close shortcuts">×</button>
+        </div>
+        <dl class="controls-list">
+          <div><dt>?</dt><dd>Toggle this shortcuts guide</dd></div>
+          <div><dt>Arrow keys</dt><dd>Orbit 3D scene (canvas focused)</dd></div>
+          <div><dt>+ / −</dt><dd>Zoom in / out (canvas focused)</dd></div>
+          <div><dt>Esc</dt><dd>Exit expanded viewer or close dialogs</dd></div>
+          <div><dt>K / R (mask editor)</dt><dd>Keep object / Remove background brush</dd></div>
+          <div><dt>[ / ] (mask editor)</dt><dd>Decrease / Increase brush size</dd></div>
+          <div><dt>Ctrl+Z / Ctrl+Y</dt><dd>Undo / Redo mask brush strokes</dd></div>
+        </dl>
+        <footer>
+          <button type="button" class="primary" id="shortcutsDone">Close</button>
+        </footer>
+      </div>
+    </dialog>
+
+    <!-- Measurement dialog -->
+    <dialog class="calibration-dialog" id="measurementDialog" aria-labelledby="measurementTitle">
+      <form class="calibration-card" id="measurementForm">
+        <h2 id="measurementTitle">Save measurement</h2>
+        <p id="measurementValue"></p>
+        <label>Label<input id="measurementLabel" maxlength="100" placeholder="e.g. Dent width" required /></label>
+        <label>Note<textarea id="measurementNote" maxlength="2000" rows="3"></textarea></label>
+        <footer>
+          <button class="view-tool" id="cancelMeasurement" type="button">Cancel</button>
+          <button class="primary" type="submit">Save measurement</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <!-- Scale calibration dialog -->
+    <dialog class="calibration-dialog" id="calibrationDialog" aria-labelledby="calibrationTitle">
+      <form class="calibration-card" id="calibrationForm">
+        <h2 id="calibrationTitle">Set real-world scale</h2>
+        <p>Enter the measured distance between the two points you selected. Use a ruler measurement or a scale reference of known size visible in the photos.</p>
+        <label>Measured distance
+          <div class="calibration-input-row">
+            <input id="calibrationDistance" type="number" min="0.000001" step="any" required value="10" />
+            <select id="calibrationUnit" aria-label="Measurement unit">
+              <option value="mm">millimeters (mm)</option>
+              <option value="cm" selected>centimeters (cm)</option>
+              <option value="m">meters (m)</option>
+              <option value="in">inches (in)</option>
+              <option value="ft">feet (ft)</option>
+            </select>
+          </div>
+        </label>
+        <p class="calibration-error" id="calibrationError" role="alert" hidden></p>
+        <p class="calibration-note">This sets the model’s real-world scale. Measurement accuracy still depends on the reconstruction and the points you select.</p>
+        <footer>
+          <button type="button" class="view-tool" id="cancelCalibration">Cancel</button>
+          <button type="submit" class="primary">Apply scale</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <!-- Toast notification -->
+    <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true">
+      <div class="toast-content">
+        <strong id="toastTitle" hidden>Error</strong>
+        <span id="toastMessage"></span>
+      </div>
+      <button type="button" class="toast-close" id="toastClose" aria-label="Dismiss notification">×</button>
     </div>
-  </dialog>
-  <dialog class="frame-review-dialog" id="frameReviewDialog" aria-labelledby="frameReviewTitle">
-    <div class="frame-review-card">
-      <header><div><div class="section-kicker">VIDEO FRAME SELECTION</div><h2 id="frameReviewTitle">Review candidate frames</h2></div><button type="button" class="mask-close" id="frameReviewClose" aria-label="Close frame review">×</button></header>
-      <p class="mask-review-copy">Frames were sampled for sharpness and visual change. This automatic selection is a starting point—keep clear views with overlap and different angles; remove blurry or duplicate frames.</p>
-      <p class="frame-review-status" id="frameReviewStatus" role="status"></p>
-      <div class="frame-review-actions"><button type="button" class="view-tool" id="selectAllFrames">Select all</button><button type="button" class="view-tool" id="selectNoFrames">Clear selection</button><span id="frameReviewCount"></span></div>
-      <div class="frame-review-grid" id="frameReviewGrid"></div>
-      <footer><button type="button" class="view-tool" id="cancelFrameReview">Cancel</button><button type="button" class="primary" id="addSelectedFrames">Add selected frames</button></footer>
-    </div>
-  </dialog>
-  <dialog class="calibration-dialog" id="measurementDialog" aria-labelledby="measurementTitle">
-    <form class="calibration-card" id="measurementForm">
-      <h2 id="measurementTitle">Save measurement</h2>
-      <p id="measurementValue"></p>
-      <label>Label<input id="measurementLabel" maxlength="100" placeholder="e.g. Dent width" required /></label>
-      <label>Note<textarea id="measurementNote" maxlength="2000" rows="3"></textarea></label>
-      <footer><button class="view-tool" id="cancelMeasurement" type="button">Cancel</button><button class="primary" type="submit">Save measurement</button></footer>
-    </form>
-  </dialog>
-  <dialog class="calibration-dialog" id="calibrationDialog" aria-labelledby="calibrationTitle">
-    <form class="calibration-card" id="calibrationForm">
-      <h2 id="calibrationTitle">Set real-world scale</h2>
-      <p>Enter the measured distance between the two points you selected. Use a ruler measurement or a scale reference of known size visible in the photos.</p>
-      <label>Measured distance<div class="calibration-input-row"><input id="calibrationDistance" type="number" min="0.000001" step="any" required value="10" /><select id="calibrationUnit" aria-label="Measurement unit"><option value="mm">millimeters (mm)</option><option value="cm" selected>centimeters (cm)</option><option value="m">meters (m)</option><option value="in">inches (in)</option><option value="ft">feet (ft)</option></select></div></label>
-      <p class="calibration-error" id="calibrationError" role="alert" hidden></p>
-      <p class="calibration-note">This sets the model’s real-world scale. Measurement accuracy still depends on the reconstruction and the points you select.</p>
-      <footer><button type="button" class="view-tool" id="cancelCalibration">Cancel</button><button type="submit" class="primary">Apply scale</button></footer>
-    </form>
-  </dialog>
-    <div class="toast" id="toast" role="status" aria-atomic="true">
-      <strong id="toastTitle" hidden>Error</strong>
-      <span id="toastMessage"></span>
-    </div>
+
+    <!-- Processing overlay -->
     <div class="processing-overlay" id="processingOverlay">
       <div class="processing-card">
         <div class="processing-spinner" aria-hidden="true"></div>
@@ -238,6 +1029,7 @@
       </div>
     </div>
   </div>
+
   <script type="importmap">
     {
       "imports": {
@@ -245,6 +1037,6 @@
       }
     }
   </script>
-  <script type="module" src="app.js?v=accounts-1"></script>
+  <script type="module" src="app.js?v=upgrade-3"></script>
 </body>
 </html>

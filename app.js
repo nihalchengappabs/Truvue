@@ -141,10 +141,14 @@ function drawCloud() {
   } else if (colorMode === 'photo' && currentCloud.rgb) {
     colors.set(currentCloud.rgb);
   } else {
+    const isLightBg = stage.dataset.bg === 'light';
+    const r = isLightBg ? 0.16 : 0.66;
+    const g = isLightBg ? 0.28 : 0.77;
+    const b = isLightBg ? 0.23 : 0.7;
     for (let i = 0; i < positions.length / 3; i++) {
-      colors[i * 3] = 0.66;
-      colors[i * 3 + 1] = 0.77;
-      colors[i * 3 + 2] = 0.7;
+      colors[i * 3] = r;
+      colors[i * 3 + 1] = g;
+      colors[i * 3 + 2] = b;
     }
   }
   const geometry = new THREE.BufferGeometry();
@@ -612,7 +616,6 @@ async function loadResult(file) {
     if (calibratingScale) stopScaleCalibration();
     resetMeasurementSelection();
     renderInspection();
-    document.querySelector('#resultFileText').textContent = `${file.name} · ${currentCloud.positions.length / 3} points`;
     navigateTo('review');
     requestAnimationFrame(() => { resize(); fitScene(); });
     if (!reconstructionRunning) showToast('Point cloud loaded from the selected file.');
@@ -673,23 +676,98 @@ function formatSize(bytes) {
   return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+let photoViewMode = 'list';
+let previewPhotoIndex = -1;
+const photoPreviewDialog = document.querySelector('#photoPreviewDialog');
+const cameraInput = document.querySelector('#cameraInput');
+
+function openPhotoPreview(index) {
+  if (index < 0 || index >= files.length) return;
+  previewPhotoIndex = index;
+  const item = files[index];
+  document.querySelector('#photoPreviewTitle').textContent = item.name;
+  document.querySelector('#photoPreviewImg').src = item.url;
+  document.querySelector('#photoPreviewImg').alt = item.name;
+  const kind = item.captureSource === 'video' && Number.isFinite(item.frameTimeSeconds)
+    ? `Video frame · ${item.frameTimeSeconds.toFixed(1)}s`
+    : 'Photo';
+  document.querySelector('#photoPreviewMeta').textContent = `${index + 1} of ${files.length} · ${formatSize(item.size)} · ${kind}`;
+  document.querySelector('#photoPreviewPrev').disabled = files.length <= 1;
+  document.querySelector('#photoPreviewNext').disabled = files.length <= 1;
+  if (!photoPreviewDialog.open) photoPreviewDialog.showModal();
+}
+document.querySelector('#photoPreviewClose')?.addEventListener('click', () => photoPreviewDialog.close());
+document.querySelector('#photoPreviewPrev')?.addEventListener('click', () => openPhotoPreview((previewPhotoIndex - 1 + files.length) % files.length));
+document.querySelector('#photoPreviewNext')?.addEventListener('click', () => openPhotoPreview((previewPhotoIndex + 1) % files.length));
+document.querySelector('#photoPreviewRemove')?.addEventListener('click', () => {
+  if (previewPhotoIndex < 0 || previewPhotoIndex >= files.length) return;
+  const [removed] = files.splice(previewPhotoIndex, 1);
+  URL.revokeObjectURL(removed.url);
+  updateCaptureList();
+  if (!files.length) photoPreviewDialog.close();
+  else openPhotoPreview(Math.min(previewPhotoIndex, files.length - 1));
+});
+document.querySelector('#takePhoto')?.addEventListener('click', () => cameraInput?.click());
+cameraInput?.addEventListener('change', event => { addCaptures(event.target.files); event.target.value = ''; });
+document.querySelector('#viewListBtn')?.addEventListener('click', () => {
+  photoViewMode = 'list';
+  document.querySelector('#viewListBtn').classList.add('selected');
+  document.querySelector('#viewListBtn').setAttribute('aria-pressed', 'true');
+  document.querySelector('#viewGridBtn').classList.remove('selected');
+  document.querySelector('#viewGridBtn').setAttribute('aria-pressed', 'false');
+  updateCaptureList();
+});
+document.querySelector('#viewGridBtn')?.addEventListener('click', () => {
+  photoViewMode = 'grid';
+  document.querySelector('#viewGridBtn').classList.add('selected');
+  document.querySelector('#viewGridBtn').setAttribute('aria-pressed', 'true');
+  document.querySelector('#viewListBtn').classList.remove('selected');
+  document.querySelector('#viewListBtn').setAttribute('aria-pressed', 'false');
+  updateCaptureList();
+});
+
+function updateReadinessBar() {
+  const photosReady = files.length >= 3;
+  const engineReady = !engineInputIssue();
+  document.querySelector('#readyPhotos')?.classList.toggle('is-done', photosReady);
+  document.querySelector('#readyEngine')?.classList.toggle('is-done', engineReady);
+  document.querySelector('#readyRun')?.classList.toggle('is-done', photosReady && engineReady && !reconstructionRunning);
+}
+
 function updateCaptureList() {
   const list = document.querySelector('#fileList');
   const count = files.length;
+  const totalBytes = files.reduce((sum, item) => sum + item.size, 0);
   document.querySelector('#fileCount').textContent = count;
-  document.querySelector('#sceneNavCount').textContent = String(count).padStart(2, '0');
+  const fill = document.querySelector('#capacityFill');
+  if (fill) fill.style.width = `${Math.min(100, Math.round(count / MAX_PHOTOS * 100))}%`;
+  const navCount = document.querySelector('#sceneNavCount');
+  if (navCount) {
+    navCount.textContent = String(count);
+    navCount.hidden = count === 0;
+  }
   document.querySelector('#clearFiles').disabled = count === 0;
   document.querySelector('#captureStatus').textContent = count
-    ? `${count} capture${count === 1 ? '' : 's'} staged locally. Start a reconstruction engine to turn them into 3D.`
+    ? `${count} / ${MAX_PHOTOS} photos · ${formatSize(totalBytes)} / 2 GB staged locally.`
     : 'No captures selected.';
   updateReconstructionButton();
+  updateReadinessBar();
   if (!count) {
     list.className = 'file-list empty-files';
-    list.innerHTML = '<span class="empty-icon">▧</span><span>Your selected photos will appear here.</span>';
+    list.innerHTML = '<span class="empty-icon" aria-hidden="true">▧</span><span>Your selected scene photos will appear here.</span>';
     return;
   }
-  list.className = 'file-list';
-  list.innerHTML = files.map((file, index) => `<div class="file-row"><span class="file-thumb">${file.type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?)$/i.test(file.name) ? `<img src="${file.url}" alt="" />` : '▧'}</span><span class="file-meta"><b>${escapeHtml(file.name)}</b><small>${formatSize(file.size)} · Photo</small></span><span class="file-ready">Staged</span><button class="file-remove" aria-label="Remove ${escapeHtml(file.name)}" data-remove="${index}">×</button></div>`).join('');
+  list.className = 'file-list' + (photoViewMode === 'grid' ? ' is-grid' : '');
+  list.innerHTML = files.map((file, index) => {
+    const kind = file.captureSource === 'video' && Number.isFinite(file.frameTimeSeconds)
+      ? `Video · ${file.frameTimeSeconds.toFixed(1)}s`
+      : 'Photo';
+    const thumb = file.type.startsWith('image/') || /\.(jpe?g|png|webp|tiff?)$/i.test(file.name)
+      ? `<img src="${file.url}" alt="" />`
+      : '▧';
+    return `<div class="file-row"><button type="button" class="file-thumb" data-preview="${index}" aria-label="Preview ${escapeHtml(file.name)}">${thumb}</button><span class="file-meta"><b>${escapeHtml(file.name)}</b><small>${formatSize(file.size)} · ${kind}</small></span><button type="button" class="file-remove" aria-label="Remove ${escapeHtml(file.name)}" data-remove="${index}">×</button></div>`;
+  }).join('');
+  list.querySelectorAll('[data-preview]').forEach(button => button.addEventListener('click', () => openPhotoPreview(Number(button.dataset.preview))));
   list.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => {
     const [removed] = files.splice(Number(button.dataset.remove), 1);
     URL.revokeObjectURL(removed.url);
@@ -697,7 +775,13 @@ function updateCaptureList() {
   }));
 }
 
+let toastIsError = false;
+function scheduleToastHide() {
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('show'), toastIsError ? 8000 : 3600);
+}
 function showToast(message, { error = false, title = 'Error' } = {}) {
+  toastIsError = error;
   const heading = toast.querySelector('#toastTitle');
   heading.textContent = title;
   heading.hidden = !error;
@@ -706,9 +790,16 @@ function showToast(message, { error = false, title = 'Error' } = {}) {
   body.hidden = !message;
   toast.classList.toggle('toast-error', error);
   toast.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove('show'), error ? 8000 : 3600);
+  scheduleToastHide();
 }
+document.querySelector('#toastClose')?.addEventListener('click', () => {
+  clearTimeout(toastTimer);
+  toast.classList.remove('show');
+});
+toast.addEventListener('pointerenter', () => clearTimeout(toastTimer));
+toast.addEventListener('pointerleave', () => {
+  if (toast.classList.contains('show')) scheduleToastHide();
+});
 
 const captureExtensions = new Set(['jpg', 'jpeg', 'png', 'webp', 'tif', 'tiff']);
 function isCapture(file) {
@@ -960,6 +1051,17 @@ const engineKeyInput = document.querySelector('#engineKey');
 const engineStatus = document.querySelector('#engineStatus');
 const reconstructButton = document.querySelector('#reconstructButton');
 const reconstructionProfile = document.querySelector('#reconstructionProfile');
+const modeHint = document.querySelector('#modeHint');
+const modeDescriptions = {
+  quick: '960 px cap · up to 5 neighboring views · fastest check of framing and overlap.',
+  balanced: '1280 px cap · up to 7 neighboring views · good balance of speed and detail.',
+  detail: '2400 px cap · up to 12 neighboring views · slower, finer surface detail.',
+};
+function updateModeHint() {
+  if (modeHint) modeHint.textContent = modeDescriptions[reconstructionProfile.value] || '';
+}
+reconstructionProfile.addEventListener('change', updateModeHint);
+updateModeHint();
 const isolateForeground = document.querySelector('#isolateForeground');
 const hostedEnginePath = document.querySelector('meta[name="truvue-engine"]')?.content;
 const hostedEngine = hostedEnginePath ? new URL(hostedEnginePath, location.href).href : '';
@@ -1055,7 +1157,30 @@ function updateReconstructionButton({ resetStatus = true } = {}) {
       ? 'Your reconstruction is available to reconnect.'
       : `${files.length} photos selected. Ready to reconstruct.`);
   }
+  updateReadinessBar();
 }
+
+const checkEngineBtn = document.querySelector('#checkEngineBtn');
+const engineConnBadge = document.querySelector('#engineConnBadge');
+const engineCheckHint = document.querySelector('#engineCheckHint');
+function setEngineBadge(state, label, hint = '') {
+  if (engineConnBadge) { engineConnBadge.dataset.state = state; engineConnBadge.textContent = label; }
+  if (engineCheckHint) engineCheckHint.textContent = hint;
+}
+checkEngineBtn?.addEventListener('click', async () => {
+  checkEngineBtn.disabled = true;
+  setEngineBadge('checking', 'Checking…', 'Contacting engine /health…');
+  try {
+    const endpoint = engineEndpoint();
+    await checkEngine(endpoint);
+    setEngineBadge('ok', 'GPU ready', 'Engine responded with CUDA available.');
+    showToast('GPU engine is online and ready.');
+  } catch (error) {
+    setEngineBadge('error', 'Unavailable', error.message || 'Could not reach the engine.');
+  } finally {
+    checkEngineBtn.disabled = false;
+  }
+});
 
 async function checkEngine(endpoint) {
   let response;
@@ -1084,11 +1209,23 @@ async function checkEngine(endpoint) {
 
 const maskReviewDialog = document.querySelector('#maskReviewDialog');
 const maskPreview = document.querySelector('#maskPreview');
+const maskPreviewWrap = document.querySelector('#maskPreviewWrap');
+const maskCanvasStage = document.querySelector('#maskCanvasStage');
+const maskBrushCursor = document.querySelector('#maskBrushCursor');
 const maskReviewStatus = document.querySelector('#maskReviewStatus');
 const maskPhotoCounter = document.querySelector('#maskPhotoCounter');
+const maskEditedBadge = document.querySelector('#maskEditedBadge');
 const maskBrushSize = document.querySelector('#maskBrushSize');
+const maskSizeValue = document.querySelector('#maskSizeValue');
+const maskOpacity = document.querySelector('#maskOpacity');
+const maskUndoBtn = document.querySelector('#maskUndo');
+const maskRedoBtn = document.querySelector('#maskRedo');
+const maskFilmstrip = document.querySelector('#maskFilmstrip');
+const maskZoomLabel = document.querySelector('#maskZoomLabel');
 let maskReviewState = null;
 let resolveMaskReview = null;
+
+const MAX_MASK_HISTORY = 20;
 
 async function maskApi(job, suffix, options = {}) {
   const response = await fetch(`${job.endpoint}/jobs/${encodeURIComponent(job.id)}${suffix}`, {
@@ -1096,6 +1233,56 @@ async function maskApi(job, suffix, options = {}) {
   });
   if (!response.ok) throw new Error(await responseError(response));
   return response;
+}
+
+function updateMaskZoomUI() {
+  if (!maskReviewState) return;
+  const zoom = maskReviewState.zoom || 1;
+  maskCanvasStage.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
+  maskCanvasStage.style.transformOrigin = 'center center';
+  if (maskZoomLabel) maskZoomLabel.textContent = `${Math.round(zoom * 100)}%`;
+}
+
+function updateMaskHistoryUI() {
+  const review = maskReviewState;
+  const entry = review?.history?.[review.index];
+  if (maskUndoBtn) maskUndoBtn.disabled = !entry || entry.undo.length === 0;
+  if (maskRedoBtn) maskRedoBtn.disabled = !entry || entry.redo.length === 0;
+  if (maskEditedBadge) maskEditedBadge.hidden = !review?.editedIndices?.has(review.index);
+}
+
+function pushMaskHistory() {
+  const review = maskReviewState;
+  if (!review?.maskCanvas) return;
+  const { width, height } = review.maskCanvas;
+  const snapshot = review.maskCanvas.getContext('2d').getImageData(0, 0, width, height);
+  if (!review.history[review.index]) review.history[review.index] = { undo: [], redo: [] };
+  const entry = review.history[review.index];
+  entry.undo.push(snapshot);
+  if (entry.undo.length > MAX_MASK_HISTORY) entry.undo.shift();
+  entry.redo = [];
+  updateMaskHistoryUI();
+}
+
+function renderMaskFilmstrip() {
+  const review = maskReviewState;
+  if (!maskFilmstrip || !review) return;
+  maskFilmstrip.replaceChildren();
+  for (let i = 0; i < review.total; i++) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'filmstrip-item'
+      + (i === review.index ? ' active' : '')
+      + (review.editedIndices.has(i) ? ' edited' : '');
+    button.textContent = String(i + 1);
+    button.title = `Photo ${i + 1}${review.editedIndices.has(i) ? ' (edited)' : ''}`;
+    button.addEventListener('click', async () => {
+      if (!maskReviewState || i === maskReviewState.index) return;
+      try { await loadMaskReviewPhoto(i); }
+      catch (error) { maskReviewStatus.textContent = error.message; }
+    });
+    maskFilmstrip.append(button);
+  }
 }
 
 function drawMaskPreview() {
@@ -1108,21 +1295,41 @@ function drawMaskPreview() {
   }
   const context = maskPreview.getContext('2d');
   context.clearRect(0, 0, width, height);
-  context.drawImage(review.photo, 0, 0, width, height);
-  const mask = review.maskCanvas.getContext('2d').getImageData(0, 0, width, height);
-  const tint = new ImageData(width, height);
-  for (let i = 0; i < mask.data.length; i += 4) {
-    const keep = mask.data[i] >= 128;
-    tint.data[i] = keep ? 92 : 239;
-    tint.data[i + 1] = keep ? 223 : 72;
-    tint.data[i + 2] = keep ? 144 : 71;
-    tint.data[i + 3] = keep ? 26 : 142;
+  const viewMode = review.viewMode || 'overlay';
+
+  if (viewMode === 'original') {
+    context.drawImage(review.photo, 0, 0, width, height);
+  } else if (viewMode === 'mask') {
+    context.drawImage(review.maskCanvas, 0, 0, width, height);
+  } else if (viewMode === 'cutout') {
+    context.drawImage(review.photo, 0, 0, width, height);
+    const photoData = context.getImageData(0, 0, width, height);
+    const mask = review.maskCanvas.getContext('2d').getImageData(0, 0, width, height);
+    for (let i = 0; i < mask.data.length; i += 4) {
+      if (mask.data[i] < 128) photoData.data[i + 3] = 0;
+    }
+    context.putImageData(photoData, 0, 0);
+  } else {
+    context.drawImage(review.photo, 0, 0, width, height);
+    const mask = review.maskCanvas.getContext('2d').getImageData(0, 0, width, height);
+    const tint = new ImageData(width, height);
+    const removeAlpha = Math.round(clamp(Number(maskOpacity?.value || 55) / 100, 0.15, 0.9) * 255);
+    const keepAlpha = Math.round(removeAlpha * 0.2);
+    for (let i = 0; i < mask.data.length; i += 4) {
+      const keep = mask.data[i] >= 128;
+      tint.data[i] = keep ? 92 : 239;
+      tint.data[i + 1] = keep ? 223 : 72;
+      tint.data[i + 2] = keep ? 144 : 71;
+      tint.data[i + 3] = keep ? keepAlpha : removeAlpha;
+    }
+    review.overlayCanvas.width = width;
+    review.overlayCanvas.height = height;
+    review.overlayCanvas.getContext('2d').putImageData(tint, 0, 0);
+    context.drawImage(review.overlayCanvas, 0, 0);
   }
-  review.overlayCanvas.width = width;
-  review.overlayCanvas.height = height;
-  review.overlayCanvas.getContext('2d').putImageData(tint, 0, 0);
-  context.drawImage(review.overlayCanvas, 0, 0);
+
   maskPhotoCounter.textContent = `Photo ${review.index + 1} of ${review.total}`;
+  updateMaskHistoryUI();
 }
 
 async function readImage(blob) {
@@ -1139,6 +1346,9 @@ async function loadMaskReviewPhoto(index) {
   if (!review) return;
   if (review.dirty && review.index !== index) await saveCurrentMask();
   review.index = index;
+  review.zoom = 1;
+  updateMaskZoomUI();
+  renderMaskFilmstrip();
   maskReviewStatus.textContent = 'Loading this photo and its AI mask…';
   const photoPath = `/photos/${index}`;
   const maskPath = `/masks/${index}`;
@@ -1168,15 +1378,24 @@ async function loadMaskReviewPhoto(index) {
   review.automaticCanvas.height = height;
   review.automaticCanvas.getContext('2d').drawImage(automaticLoaded.image, 0, 0, width, height);
   review.overlayCanvas = document.createElement('canvas');
+  if (!review.history[index]) review.history[index] = { undo: [], redo: [] };
   review.dirty = false;
   drawMaskPreview();
-  maskReviewStatus.textContent = 'Green stays in the model; red is ignored. Paint to correct the mask.';
+  maskReviewStatus.textContent = 'Green stays in the 3D model; red is ignored. Keys: K keep · R remove · [ ] size · Ctrl+Z undo.';
 }
 
 function openMaskReview(job, headers, total) {
   return new Promise(async (resolve, reject) => {
-    maskReviewState = { job, headers, total, index: 0, dirty: false, mode: 'keep' };
+    maskReviewState = {
+      job, headers, total, index: 0, dirty: false, mode: 'keep',
+      viewMode: 'overlay', zoom: 1, history: {}, editedIndices: new Set(),
+    };
     resolveMaskReview = resolve;
+    document.querySelectorAll('[data-mask-view]').forEach(btn => {
+      const active = btn.dataset.maskView === 'overlay';
+      btn.classList.toggle('selected', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
     try {
       maskReviewDialog.showModal();
       await loadMaskReviewPhoto(0);
@@ -1195,6 +1414,7 @@ function closeMaskReview(approved) {
   for (const key of ['photoUrl', 'maskUrl', 'automaticUrl']) {
     if (maskReviewState[key]) URL.revokeObjectURL(maskReviewState[key]);
   }
+  if (maskBrushCursor) maskBrushCursor.style.display = 'none';
   maskReviewDialog.close();
   maskReviewState = null;
   resolveMaskReview = null;
@@ -1211,7 +1431,10 @@ async function saveCurrentMask() {
     method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob,
   });
   review.dirty = false;
-  maskReviewStatus.textContent = 'Mask correction saved. Continue reviewing or start reconstruction.';
+  review.editedIndices.add(review.index);
+  renderMaskFilmstrip();
+  updateMaskHistoryUI();
+  maskReviewStatus.textContent = 'Mask correction saved. Continue reviewing or approve masks.';
 }
 
 async function waitForMaskReview(job, headers) {
@@ -1253,6 +1476,77 @@ async function reviewAndStart(job, headers, total) {
   return true;
 }
 
+function setMaskBrushMode(mode) {
+  if (!maskReviewState) return;
+  maskReviewState.mode = mode;
+  document.querySelector('#maskKeep').classList.toggle('selected', mode === 'keep');
+  document.querySelector('#maskKeep').setAttribute('aria-pressed', String(mode === 'keep'));
+  document.querySelector('#maskRemove').classList.toggle('selected', mode === 'remove');
+  document.querySelector('#maskRemove').setAttribute('aria-pressed', String(mode === 'remove'));
+  maskBrushCursor?.classList.toggle('is-remove', mode === 'remove');
+}
+
+function undoMask() {
+  const review = maskReviewState;
+  const entry = review?.history?.[review.index];
+  if (!entry?.undo.length) return;
+  const ctx = review.maskCanvas.getContext('2d');
+  entry.redo.push(ctx.getImageData(0, 0, review.maskCanvas.width, review.maskCanvas.height));
+  ctx.putImageData(entry.undo.pop(), 0, 0);
+  review.dirty = true;
+  review.editedIndices.add(review.index);
+  renderMaskFilmstrip();
+  drawMaskPreview();
+}
+
+function redoMask() {
+  const review = maskReviewState;
+  const entry = review?.history?.[review.index];
+  if (!entry?.redo.length) return;
+  const ctx = review.maskCanvas.getContext('2d');
+  entry.undo.push(ctx.getImageData(0, 0, review.maskCanvas.width, review.maskCanvas.height));
+  ctx.putImageData(entry.redo.pop(), 0, 0);
+  review.dirty = true;
+  review.editedIndices.add(review.index);
+  renderMaskFilmstrip();
+  drawMaskPreview();
+}
+
+document.querySelectorAll('[data-mask-view]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (!maskReviewState) return;
+    maskReviewState.viewMode = button.dataset.maskView;
+    document.querySelectorAll('[data-mask-view]').forEach(btn => {
+      const active = btn === button;
+      btn.classList.toggle('selected', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    drawMaskPreview();
+  });
+});
+maskBrushSize?.addEventListener('input', () => {
+  if (maskSizeValue) maskSizeValue.textContent = maskBrushSize.value;
+});
+maskOpacity?.addEventListener('input', drawMaskPreview);
+document.querySelector('#maskZoomIn')?.addEventListener('click', () => {
+  if (!maskReviewState) return;
+  maskReviewState.zoom = clamp((maskReviewState.zoom || 1) + 0.35, 1, 3.5);
+  updateMaskZoomUI();
+});
+document.querySelector('#maskZoomOut')?.addEventListener('click', () => {
+  if (!maskReviewState) return;
+  maskReviewState.zoom = clamp((maskReviewState.zoom || 1) - 0.35, 1, 3.5);
+  updateMaskZoomUI();
+});
+document.querySelector('#maskZoomFit')?.addEventListener('click', () => {
+  if (!maskReviewState) return;
+  maskReviewState.zoom = 1;
+  updateMaskZoomUI();
+  if (maskPreviewWrap) { maskPreviewWrap.scrollLeft = 0; maskPreviewWrap.scrollTop = 0; }
+});
+maskUndoBtn?.addEventListener('click', undoMask);
+maskRedoBtn?.addEventListener('click', redoMask);
+
 document.querySelector('#maskPrevious').addEventListener('click', async () => {
   if (!maskReviewState) return;
   try { await loadMaskReviewPhoto((maskReviewState.index - 1 + maskReviewState.total) % maskReviewState.total); }
@@ -1263,33 +1557,36 @@ document.querySelector('#maskNext').addEventListener('click', async () => {
   try { await loadMaskReviewPhoto((maskReviewState.index + 1) % maskReviewState.total); }
   catch (error) { maskReviewStatus.textContent = error.message; }
 });
-document.querySelector('#maskKeep').addEventListener('click', event => {
-  if (!maskReviewState) return;
-  maskReviewState.mode = 'keep';
-  event.currentTarget.classList.add('selected');
-  event.currentTarget.setAttribute('aria-pressed', 'true');
-  document.querySelector('#maskRemove').classList.remove('selected');
-  document.querySelector('#maskRemove').setAttribute('aria-pressed', 'false');
-});
-document.querySelector('#maskRemove').addEventListener('click', event => {
-  if (!maskReviewState) return;
-  maskReviewState.mode = 'remove';
-  event.currentTarget.classList.add('selected');
-  event.currentTarget.setAttribute('aria-pressed', 'true');
-  document.querySelector('#maskKeep').classList.remove('selected');
-  document.querySelector('#maskKeep').setAttribute('aria-pressed', 'false');
-});
+document.querySelector('#maskKeep').addEventListener('click', () => setMaskBrushMode('keep'));
+document.querySelector('#maskRemove').addEventListener('click', () => setMaskBrushMode('remove'));
 document.querySelector('#maskReset').addEventListener('click', () => {
   if (!maskReviewState) return;
+  pushMaskHistory();
   const review = maskReviewState;
   review.maskCanvas.getContext('2d').drawImage(review.automaticCanvas, 0, 0);
   review.dirty = true;
   drawMaskPreview();
-  maskReviewStatus.textContent = 'Restored the AI mask for this photo. This will be saved when you continue.';
+  maskReviewStatus.textContent = 'Restored the automatic AI mask. Save/approve to keep this change.';
 });
+
+function updateMaskCursor(event) {
+  if (!maskBrushCursor || !maskReviewState) return;
+  const rect = maskPreview.getBoundingClientRect();
+  const stageRect = maskCanvasStage.getBoundingClientRect();
+  const zoom = maskReviewState.zoom || 1;
+  const size = Number(maskBrushSize.value);
+  maskBrushCursor.style.display = 'block';
+  maskBrushCursor.style.width = `${size}px`;
+  maskBrushCursor.style.height = `${size}px`;
+  maskBrushCursor.style.left = `${(event.clientX - stageRect.left) / zoom}px`;
+  maskBrushCursor.style.top = `${(event.clientY - stageRect.top) / zoom}px`;
+  maskBrushCursor.classList.toggle('is-remove', maskReviewState.mode === 'remove');
+}
+
 maskPreview.addEventListener('pointerdown', event => {
   if (!maskReviewState) return;
   event.preventDefault();
+  pushMaskHistory();
   maskPreview.setPointerCapture(event.pointerId);
   const rect = maskPreview.getBoundingClientRect();
   const x = (event.clientX - rect.left) * maskPreview.width / rect.width;
@@ -1302,9 +1599,13 @@ maskPreview.addEventListener('pointerdown', event => {
   context.fill();
   maskReviewState.lastBrushPoint = { x, y };
   maskReviewState.dirty = true;
+  maskReviewState.editedIndices.add(maskReviewState.index);
+  renderMaskFilmstrip();
   drawMaskPreview();
+  updateMaskCursor(event);
 });
 maskPreview.addEventListener('pointermove', event => {
+  updateMaskCursor(event);
   if (!maskReviewState?.lastBrushPoint) return;
   const rect = maskPreview.getBoundingClientRect();
   const point = { x: (event.clientX - rect.left) * maskPreview.width / rect.width, y: (event.clientY - rect.top) * maskPreview.height / rect.height };
@@ -1320,6 +1621,9 @@ maskPreview.addEventListener('pointermove', event => {
   maskReviewState.lastBrushPoint = point;
   maskReviewState.dirty = true;
   drawMaskPreview();
+});
+maskPreview.addEventListener('pointerleave', () => {
+  if (maskBrushCursor) maskBrushCursor.style.display = 'none';
 });
 function stopMaskBrush() { if (maskReviewState) maskReviewState.lastBrushPoint = null; }
 maskPreview.addEventListener('pointerup', stopMaskBrush);
@@ -1666,8 +1970,12 @@ function syncModes() {
   document.querySelector('#resetView').disabled = !currentCloud;
   const calibrateButton = document.querySelector('#calibrateScale');
   calibrateButton.disabled = !currentCloud;
-  calibrateButton.textContent = currentCloud?.scaleCalibration ? 'Clear calibration' : 'Calibrate scale';
-  calibrateButton.title = currentCloud?.scaleCalibration ? 'Return to the uncalibrated file scale' : 'Set real-world scale from a known measurement';
+  calibrateButton.textContent = calibratingScale
+    ? 'Cancel calibration'
+    : currentCloud?.scaleCalibration ? 'Clear calibration' : 'Calibrate scale';
+  calibrateButton.title = calibratingScale
+    ? 'Cancel scale calibration'
+    : currentCloud?.scaleCalibration ? 'Return to the uncalibrated file scale' : 'Set real-world scale from a known measurement';
   const flipButton = document.querySelector('#flipScene');
   flipButton.disabled = !currentCloud;
   flipButton.classList.toggle('selected', sceneFlipped);
@@ -1683,7 +1991,126 @@ function syncModes() {
   geometryMode.value = displayMode;
   bandFilter.disabled = !currentCloud?.scores || displayMode === 'surface';
   document.querySelector('#downloadMesh').disabled = !currentCloud?.meshFile;
+  const shotBtn = document.querySelector('#screenshotBtn');
+  if (shotBtn) shotBtn.disabled = !currentCloud;
 }
+
+// Viewport background switcher
+document.querySelectorAll('[data-bg-choice]').forEach(button => {
+  button.addEventListener('click', () => {
+    const choice = button.dataset.bgChoice;
+    stage.dataset.bg = choice;
+    document.querySelectorAll('[data-bg-choice]').forEach(btn => btn.classList.toggle('selected', btn === button));
+    if (colorMode === 'neutral' && currentCloud) drawCloud();
+  });
+});
+
+// Camera angle presets
+const cameraAngles = {
+  front: [0, 0],
+  back: [Math.PI, 0],
+  left: [-Math.PI / 2, 0],
+  right: [Math.PI / 2, 0],
+  top: [0, -Math.PI / 2 + 0.08],
+  iso: [0.68, 0.42],
+};
+document.querySelectorAll('[data-preset]').forEach(button => {
+  button.addEventListener('click', () => {
+    if (!currentCloud) return;
+    const angle = cameraAngles[button.dataset.preset];
+    if (!angle) return;
+    cloud.rotation.set(angle[1], angle[0], initialCloudRotation.z + (sceneFlipped ? Math.PI : 0));
+    updateFocusedPivot();
+    fitScene();
+  });
+});
+
+// One-click PNG screenshot download of current 3D view
+document.querySelector('#screenshotBtn')?.addEventListener('click', async () => {
+  if (!currentCloud) return;
+  try {
+    renderer.render(scene, camera);
+    const out = document.createElement('canvas');
+    out.width = canvas.width;
+    out.height = canvas.height;
+    const ctx = out.getContext('2d');
+    const bgMap = { forest: '#101f19', slate: '#1a1f24', light: '#e9ece8' };
+    ctx.fillStyle = bgMap[stage.dataset.bg] || '#101f19';
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(canvas, 0, 0);
+    const blob = await new Promise((resolve, reject) => out.toBlob(b => b ? resolve(b) : reject(new Error('Could not export image.')), 'image/png'));
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${(currentCloud.name || 'truvue').replace(/[^a-z0-9_-]+/gi, '_')}_view.png`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast('3D view saved as PNG.');
+  } catch (error) {
+    showToast(error.message || 'Could not save PNG screenshot.', { error: true });
+  }
+});
+
+// Built-in procedural sample 3D model (works offline, zero network!)
+function loadSampleModel() {
+  const positions = [];
+  const scores = [];
+  const rgb = [];
+  // Torus + raised collar ring simulating a mechanical/inspection object with color & reliability variation
+  const pushPoint = (x, y, z, conf, r, g, b) => {
+    positions.push(x, y, z);
+    scores.push(clamp(conf));
+    rgb.push(r, g, b);
+  };
+  for (let iu = 0; iu < 90; iu++) {
+    const u = (iu / 90) * Math.PI * 2;
+    for (let iv = 0; iv < 32; iv++) {
+      const v = (iv / 32) * Math.PI * 2;
+      const R = 1.65;
+      const r = 0.56 + 0.06 * Math.sin(u * 6);
+      const x = (R + r * Math.cos(v)) * Math.cos(u);
+      const y = r * Math.sin(v);
+      const z = (R + r * Math.cos(v)) * Math.sin(u);
+      const conf = 0.2 + 0.78 * (0.55 + 0.45 * Math.sin(u * 2 + 0.6)) * (0.65 + 0.35 * Math.sin(v));
+      const shade = 0.52 + 0.32 * (Math.sin(v) * 0.5 + 0.5);
+      pushPoint(x, y, z, conf, 0.28 * shade + 0.15, 0.62 * shade + 0.1, 0.48 * shade + 0.12);
+    }
+  }
+  // Base plinth points
+  for (let ix = -14; ix <= 14; ix++) {
+    for (let iz = -14; iz <= 14; iz++) {
+      const x = ix * 0.16;
+      const z = iz * 0.16;
+      const dist = Math.hypot(x, z);
+      if (dist > 2.25) continue;
+      const conf = 0.32 + 0.6 * Math.max(0, 1 - dist / 2.6);
+      pushPoint(x, -0.68, z, conf, 0.72, 0.74, 0.7);
+    }
+  }
+  const colorAttr = {
+    getX: i => rgb[i * 3],
+    getY: i => rgb[i * 3 + 1],
+    getZ: i => rgb[i * 3 + 2],
+  };
+  normalizePointData(positions, scores, 'confidence score', 'cm', 'Sample inspection ring', colorAttr);
+  currentCloud.sourceIdentity = 'truvue-built-in-sample';
+  currentCloud.sourceFile = null;
+  titleTag.textContent = 'DEMO';
+  titleTag.classList.remove('warning-tag');
+  titleTag.classList.add('demo-pill');
+  document.querySelector('#resultFileText').textContent = `${(currentCloud.positions.length / 3).toLocaleString()} points · cm · Built-in sample (demo)`;
+  document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Built-in sample cloud for exploring TruVue controls offline. Not from real photos.';
+  document.querySelector('#downloadCloud').disabled = true;
+  document.querySelector('#downloadMesh').disabled = true;
+  resetMeasurementSelection();
+  renderInspection();
+  navigateTo('review');
+  requestAnimationFrame(() => { resize(); fitScene(); });
+  showToast('Sample 3D model loaded. Try Reliability, Photo colors, presets, or Calibrate scale!');
+}
+document.querySelector('#stageSample')?.addEventListener('click', loadSampleModel);
+document.querySelector('#trySampleHero')?.addEventListener('click', loadSampleModel);
+document.querySelector('#guideTrySample')?.addEventListener('click', loadSampleModel);
 for (const mode of modes) {
   document.getElementById(mode + 'Mode').addEventListener('click', () => {
     colorMode = mode;
@@ -1732,6 +2159,11 @@ document.querySelector('#resetOrientation').addEventListener('click', () => {
 document.querySelector('#calibrateScale').addEventListener('click', event => {
   if (!currentCloud) return;
   resetMeasurementSelection();
+  if (calibratingScale) {
+    stopScaleCalibration();
+    renderInspectionMarkers();
+    return;
+  }
   if (currentCloud.scaleCalibration) {
     const key = calibrationKey(currentCloud.sourceFile);
     if (key) {
@@ -1747,10 +2179,16 @@ document.querySelector('#calibrateScale').addEventListener('click', event => {
     showToast('Scale returned to the file coordinates.');
     return;
   }
+  if (displayMode === 'surface') {
+    geometryMode.value = 'points';
+    geometryMode.dispatchEvent(new Event('change'));
+  }
   calibratingScale = true;
   calibrationPoints = [];
   event.currentTarget.classList.add('selected');
   event.currentTarget.setAttribute('aria-pressed', 'true');
+  syncModes();
+  renderInspectionMarkers();
   document.querySelector('#viewHint').textContent = 'Click one end of a known length, then click the other end';
   canvas.focus();
 });
@@ -1762,6 +2200,8 @@ function stopScaleCalibration() {
   const button = document.querySelector('#calibrateScale');
   button.classList.remove('selected');
   button.setAttribute('aria-pressed', 'false');
+  syncModes();
+  renderInspectionMarkers();
   document.querySelector('#viewHint').textContent = 'Left-click to focus · right-drag to orbit · scroll to zoom';
 }
 document.querySelector('#cancelCalibration').addEventListener('click', () => {
@@ -1858,10 +2298,15 @@ function downloadSceneReport() {
 
 document.querySelector('#downloadReport').addEventListener('click', downloadSceneReport);
 document.querySelector('#resultVersion').addEventListener('change', async event => {
-  const version = event.currentTarget.value === 'previous' ? previousResultVersion : latestResultVersion;
+  const selector = event.currentTarget;
+  const targetValue = selector.value;
+  const version = targetValue === 'previous' ? previousResultVersion : latestResultVersion;
   if (!version?.file) return;
   try {
-    if (!await loadResult(version.file)) return;
+    if (!await loadResult(version.file)) {
+      selector.value = targetValue === 'previous' ? 'latest' : 'previous';
+      return;
+    }
     if (version.meshFile) await attachSurfaceMesh(version.meshFile);
     currentCloud.reconstruction = version.reconstruction;
     restoreInspection(version.inspection);
@@ -1869,6 +2314,7 @@ document.querySelector('#resultVersion').addEventListener('change', async event 
       document.querySelector('#stageNote').querySelector('span:last-child').textContent = 'Earlier 3D result restored. Your newer reconstruction remains available in the result version selector.';
     }
   } catch (error) {
+    selector.value = targetValue === 'previous' ? 'latest' : 'previous';
     showToast(error.message || 'Could not restore that 3D result.', { error: true, title: 'Could not switch result' });
   }
 });
@@ -1940,22 +2386,68 @@ focusButton.addEventListener('click', () => {
   setViewerExpanded(!reviewPanel.classList.contains('expanded'));
 });
 document.addEventListener('keydown', event => {
+  const inInput = ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   if (event.key === 'Escape' && reviewPanel.classList.contains('expanded')) {
     setViewerExpanded(false);
     focusButton.focus();
+    return;
+  }
+  // Keyboard shortcuts inside AI Mask Editor
+  if (maskReviewDialog.open && maskReviewState) {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+      event.preventDefault(); undoMask(); return;
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.key.toLowerCase() === 'y' || (event.shiftKey && event.key.toLowerCase() === 'z'))) {
+      event.preventDefault(); redoMask(); return;
+    }
+    if (inInput) return;
+    if (event.key.toLowerCase() === 'k' || event.key.toLowerCase() === 'b') { setMaskBrushMode('keep'); return; }
+    if (event.key.toLowerCase() === 'r' || event.key.toLowerCase() === 'e') { setMaskBrushMode('remove'); return; }
+    if (event.key === '[') { maskBrushSize.value = String(Math.max(6, Number(maskBrushSize.value) - 6)); if (maskSizeValue) maskSizeValue.textContent = maskBrushSize.value; return; }
+    if (event.key === ']') { maskBrushSize.value = String(Math.min(120, Number(maskBrushSize.value) + 6)); if (maskSizeValue) maskSizeValue.textContent = maskBrushSize.value; return; }
+    if (event.key === 'ArrowLeft') { document.querySelector('#maskPrevious')?.click(); return; }
+    if (event.key === 'ArrowRight') { document.querySelector('#maskNext')?.click(); return; }
+    return;
+  }
+  if (!inInput && event.key === '?') {
+    const dlg = document.querySelector('#shortcutsDialog');
+    if (dlg) { if (dlg.open) dlg.close(); else dlg.showModal(); }
   }
 });
 
+// Touch pinch-to-zoom support on 3D canvas
+const activeTouches = new Map();
+let lastPinchDist = null;
 canvas.addEventListener('contextmenu', event => {
   if (currentCloud) event.preventDefault();
 });
 canvas.addEventListener('pointerdown', event => {
-  if (!currentCloud || drag || ![0, 2].includes(event.button)) return;
+  if (!currentCloud) return;
+  if (event.pointerType === 'touch') {
+    activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (activeTouches.size === 2) {
+      const [a, b] = [...activeTouches.values()];
+      lastPinchDist = Math.hypot(b.x - a.x, b.y - a.y);
+      drag = null;
+      return;
+    }
+  }
+  if (drag || ![0, 2].includes(event.button)) return;
   if (event.button === 2) event.preventDefault();
   drag = { pointerId: event.pointerId, button: event.button, x: event.clientX, y: event.clientY, rx: cloud.rotation.x, ry: cloud.rotation.y, moved: false };
   canvas.setPointerCapture(event.pointerId);
 });
 canvas.addEventListener('pointermove', event => {
+  if (event.pointerType === 'touch' && activeTouches.has(event.pointerId)) {
+    activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (activeTouches.size === 2 && lastPinchDist !== null) {
+      const [a, b] = [...activeTouches.values()];
+      const dist = Math.hypot(b.x - a.x, b.y - a.y);
+      if (dist > 0 && lastPinchDist > 0) zoomView(clamp(lastPinchDist / dist, 0.85, 1.18));
+      lastPinchDist = dist;
+      return;
+    }
+  }
   if (!drag || event.pointerId !== drag.pointerId || !currentCloud) return;
   const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
   if (Math.hypot(dx, dy) > 4) drag.moved = true;
@@ -1973,10 +2465,12 @@ function focusPointAt(event) {
   const canvasRect = canvas.getBoundingClientRect();
   const pointerX = Number.isFinite(event.clientX) ? event.clientX - canvasRect.left : event.offsetX;
   const pointerY = Number.isFinite(event.clientY) ? event.clientY - canvasRect.top : event.offsetY;
-  const { positions } = currentCloud;
+  const { positions, scores } = currentCloud;
+  const filterBand = scores && bandFilter.value !== 'all' ? Number(bandFilter.value) : null;
   const projected = new THREE.Vector3();
   let nearestIndex = -1, nearestDistance = Infinity;
   for (let i = 0; i < positions.length; i += 3) {
+    if (filterBand !== null && reliabilityBand(scores[i / 3]) !== filterBand) continue;
     projected.fromArray(positions, i).applyQuaternion(cloud.quaternion).add(cloud.position).project(camera);
     if (projected.z < -1 || projected.z > 1) continue;
     const dx = (projected.x + 1) * 0.5 * canvas.clientWidth - pointerX;
@@ -1986,13 +2480,20 @@ function focusPointAt(event) {
   }
   if (nearestIndex < 0 || nearestDistance > 48 * 48) return;
   if (calibratingScale) {
-    calibrationPoints.push(new THREE.Vector3().fromArray(positions, nearestIndex));
+    const picked = new THREE.Vector3().fromArray(positions, nearestIndex);
+    if (calibrationPoints.length === 1 && calibrationPoints[0].distanceTo(picked) < 1e-8) {
+      document.querySelector('#viewHint').textContent = 'Choose a different point for the second end';
+      return;
+    }
+    calibrationPoints.push(picked);
+    renderInspectionMarkers();
     if (calibrationPoints.length === 1) {
       document.querySelector('#viewHint').textContent = 'First point selected · click the other end of the measured length';
     } else {
       calibratingScale = false;
       document.querySelector('#calibrateScale').classList.remove('selected');
       document.querySelector('#calibrateScale').setAttribute('aria-pressed', 'false');
+      syncModes();
       document.querySelector('#viewHint').textContent = 'Enter the real measured distance to set the scale bar';
       document.querySelector('#calibrationError').hidden = true;
       document.querySelector('#calibrationDialog').showModal();
@@ -2010,13 +2511,22 @@ function focusPointAt(event) {
   document.querySelector('#viewHint').textContent = 'Focused point · click or scroll over another point to refocus';
 }
 canvas.addEventListener('pointerup', event => {
+  if (event.pointerType === 'touch') {
+    activeTouches.delete(event.pointerId);
+    if (activeTouches.size < 2) lastPinchDist = null;
+  }
   if (!drag || event.pointerId !== drag.pointerId) return;
   const clicked = drag.button === 0 && !drag.moved;
   drag = null;
   stage.classList.remove('is-dragging');
   if (clicked) focusPointAt(event);
 });
-canvas.addEventListener('pointercancel', () => { drag = null; stage.classList.remove('is-dragging'); });
+canvas.addEventListener('pointercancel', event => {
+  activeTouches.delete(event.pointerId);
+  if (activeTouches.size < 2) lastPinchDist = null;
+  drag = null;
+  stage.classList.remove('is-dragging');
+});
 canvas.addEventListener('lostpointercapture', () => { drag = null; stage.classList.remove('is-dragging'); });
 function zoomView(factor) {
   camera.position.z = clamp(camera.position.z * factor, 0.25, 80);
@@ -2041,9 +2551,9 @@ function renderInspectionMarkers() {
     object.material.dispose();
   }
   if (!currentCloud) return;
-  function marker(point) {
+  function marker(point, color = 0xffd166) {
     const sphere = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8),
-      new THREE.MeshBasicMaterial({ color: 0xffd166, depthTest: false }));
+      new THREE.MeshBasicMaterial({ color, depthTest: false }));
     sphere.position.fromArray(point);
     sphere.renderOrder = 10;
     inspectionGroup.add(sphere);
@@ -2058,6 +2568,13 @@ function renderInspectionMarkers() {
     inspectionGroup.add(line);
   }
   if (measurementPoints.length) marker(measurementPoints[0].toArray());
+  for (const point of calibrationPoints) marker(point.toArray(), 0x77e2a8);
+  if (calibrationPoints.length === 2) {
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(calibrationPoints),
+      new THREE.LineBasicMaterial({ color: 0x77e2a8, depthTest: false }));
+    line.renderOrder = 9;
+    inspectionGroup.add(line);
+  }
 }
 
 function resetMeasurementSelection() {
@@ -2068,7 +2585,10 @@ function resetMeasurementSelection() {
   if (!calibratingScale) document.querySelector('#viewHint').textContent = 'Left-click to focus · right-drag to orbit · scroll to zoom';
 }
 
+let snapshotUrls = [];
 function renderInspection() {
+  snapshotUrls.forEach(url => URL.revokeObjectURL(url));
+  snapshotUrls = [];
   const inspection = currentCloud?.inspection;
   const calibrated = Boolean(currentCloud?.scaleCalibration);
   document.querySelector('#measureDistance').disabled = !calibrated;
@@ -2100,8 +2620,18 @@ function renderInspection() {
   snapshots.replaceChildren();
   (inspection?.snapshots || []).forEach((snapshot, index) => {
     const row = document.createElement('div');
-    row.className = 'inspection-row';
+    row.className = 'inspection-row snapshot-row';
+    if (snapshot instanceof Blob) {
+      const thumb = document.createElement('img');
+      thumb.className = 'snapshot-thumb';
+      thumb.alt = 'Captured view ' + (index + 1);
+      const url = URL.createObjectURL(snapshot);
+      snapshotUrls.push(url);
+      thumb.src = url;
+      row.append(thumb);
+    }
     const label = document.createElement('span');
+    label.className = 'snapshot-meta';
     label.textContent = 'Captured view ' + (index + 1);
     const remove = document.createElement('button');
     remove.type = 'button';
@@ -2309,28 +2839,46 @@ function caseMessage(message, error = false) {
 
 function renderCases() {
   const query = document.querySelector('#caseSearch').value.trim().toLowerCase();
-  const matching = caseRecords.filter(item => (item.name + ' ' + item.reference).toLowerCase().includes(query));
+  const sortMode = document.querySelector('#caseSort')?.value || 'recent';
+  const matching = caseRecords
+    .filter(item => (item.name + ' ' + item.reference).toLowerCase().includes(query))
+    .sort((a, b) => sortMode === 'name'
+      ? a.name.localeCompare(b.name)
+      : sortMode === 'date'
+        ? (b.date || '').localeCompare(a.date || '')
+        : (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const localStat = document.querySelector('#statLocalCount');
+  if (localStat) localStat.textContent = String(caseRecords.length);
   caseList.replaceChildren();
   if (!matching.length) {
-    const note = document.createElement('small');
-    note.textContent = query ? 'No matching cases.' : 'No saved cases yet.';
+    const note = document.createElement('div');
+    note.className = 'case-empty';
+    note.textContent = query ? 'No cases match your search.' : 'No saved cases yet. Create a case to organize captures, versions, and reports.';
     caseList.append(note);
   }
   for (const item of matching) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'view-tool case-item' + (item.id === activeCaseId ? ' selected' : '');
+    button.setAttribute('aria-pressed', String(item.id === activeCaseId));
     const title = document.createElement('b');
     title.textContent = item.name;
     const detail = document.createElement('small');
-    detail.textContent = [item.reference, item.date, item.versions.length + ' result(s)'].filter(Boolean).join(' · ');
+    const resultCount = item.versions.length;
+    detail.textContent = [item.reference, item.date, `${resultCount} result${resultCount === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
     button.append(title, detail);
     button.addEventListener('click', () => openSavedCase(item.id));
     caseList.append(button);
   }
   const active = caseRecords.find(item => item.id === activeCaseId);
   document.querySelector('#activeCaseLabel').textContent = active ? 'Open case · ' + active.name : 'No case open';
+  const renameBtn = document.querySelector('#renameCase');
+  if (renameBtn) renameBtn.hidden = !active;
   document.querySelector('#captureCaseLabel').textContent = active ? 'Saving to case · ' + active.name : 'No case selected · results can be saved without a case';
+  const dashNote = document.querySelector('#dashActiveCaseNote');
+  if (dashNote) dashNote.textContent = active
+    ? `Open case "${active.name}" is ready to upload to your private cloud account.`
+    : 'Open a saved case on the Cases page to upload its latest saved snapshot to your cloud account.';
   saveCaseButton.disabled = !active;
   document.querySelector('#caseReconstruct').disabled = !active;
   document.querySelector('#exportCase').disabled = !active;
@@ -2350,6 +2898,25 @@ function renderCases() {
     }
   }
 }
+
+document.querySelector('#caseSort')?.addEventListener('change', renderCases);
+document.querySelector('#renameCase')?.addEventListener('click', async () => {
+  const active = caseRecords.find(item => item.id === activeCaseId);
+  if (!active) return;
+  const nextName = prompt('Rename this case:', active.name)?.trim();
+  if (!nextName || nextName === active.name) return;
+  try {
+    const record = await caseDatabaseAction('get', active.id);
+    if (!record) return;
+    record.name = nextName.slice(0, 120);
+    record.updatedAt = new Date().toISOString();
+    await caseDatabaseAction('put', record);
+    await refreshCases();
+    caseMessage(`Case renamed to "${record.name}".`);
+  } catch (error) {
+    caseMessage(error.message || 'Could not rename the case.', true);
+  }
+});
 
 async function refreshCases() {
   caseRecords = (await caseDatabaseAction('all')).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
@@ -2424,12 +2991,17 @@ function restoreInspection(saved) {
     measurements: saved.measurements || [], notes: saved.notes || '', snapshots: saved.snapshots || [],
   };
   const calibration = saved.scaleCalibration;
-  if (calibration?.length > 0 && calibration.normalizedDistance > 0) {
+  if (calibration?.length > 0 && calibration.normalizedDistance > 0 && calibration.unit) {
     currentCloud.scaleCalibration = calibration;
     currentCloud.scale = calibration.length / calibration.normalizedDistance;
     currentCloud.unit = calibration.unit;
+  } else {
+    currentCloud.scaleCalibration = null;
+    currentCloud.scale = currentCloud.baseScale;
+    currentCloud.unit = currentCloud.baseUnit;
   }
   syncModes();
+  updateResultUI(currentCloud.name, currentCloud.positions.length / 3, currentCloud.unit, currentCloud.scoreKind);
   updateScaleBar();
   renderInspection();
 }
@@ -2683,18 +3255,96 @@ const accountProjectUrl = 'https://fsjuplwbemecrvdxhusy.supabase.co';
 let accountClient = null;
 let accountUser = null;
 const accountStatus = document.querySelector('#accountStatus');
+const accountDashStatus = document.querySelector('#accountDashStatus');
 const accountForm = document.querySelector('#accountForm');
 const accountKeyField = document.querySelector('#accountKey');
-accountKeyField.value = localStorage.getItem('truvue-publishable-key') || '';
+const keyDetails = document.querySelector('#keyDetails');
+const keyDetailsSummary = document.querySelector('#keyDetailsSummary');
+const accountPasswordField = document.querySelector('#accountPassword');
+const togglePasswordButton = document.querySelector('#togglePassword');
+const signInSubmit = document.querySelector('#signInSubmit');
+const signUpButton = document.querySelector('#signUp');
+const tabLogin = document.querySelector('#tabLogin');
+const tabSignUp = document.querySelector('#tabSignUp');
+const authSplit = document.querySelector('#authSplit');
+const accountDashboard = document.querySelector('#accountDashboard');
+let authMode = 'login';
+
+function syncSavedKeyUI() {
+  const saved = localStorage.getItem('truvue-publishable-key') || '';
+  accountKeyField.value = saved;
+  if (saved && keyDetails && keyDetailsSummary) {
+    keyDetails.open = false;
+    keyDetailsSummary.textContent = 'Supabase project connected (change key)';
+  } else if (keyDetails && keyDetailsSummary) {
+    keyDetails.open = true;
+    keyDetailsSummary.textContent = 'Supabase project key';
+  }
+}
+syncSavedKeyUI();
+
+function setAuthMode(mode) {
+  authMode = mode;
+  const creating = mode === 'signup';
+  tabLogin?.classList.toggle('selected', !creating);
+  tabLogin?.setAttribute('aria-selected', String(!creating));
+  tabSignUp?.classList.toggle('selected', creating);
+  tabSignUp?.setAttribute('aria-selected', String(creating));
+  document.querySelector('#authKicker').textContent = creating ? 'NEW ACCOUNT' : 'ACCOUNT ACCESS';
+  document.querySelector('#authHeading').textContent = creating ? 'Create your account' : 'Welcome back';
+  document.querySelector('#authSubtitle').textContent = creating
+    ? 'Start a private cloud space for your TruVue cases.'
+    : 'Log in to access your private cloud cases.';
+  if (signInSubmit) signInSubmit.hidden = creating;
+  if (signUpButton) signUpButton.hidden = !creating;
+  accountPasswordField.autocomplete = creating ? 'new-password' : 'current-password';
+  setAccountStatus('');
+}
+tabLogin?.addEventListener('click', () => setAuthMode('login'));
+tabSignUp?.addEventListener('click', () => setAuthMode('signup'));
+
+function setAccountStatus(message, outcome = '') {
+  const target = accountUser && accountDashStatus ? accountDashStatus : accountStatus;
+  const other = target === accountStatus ? accountDashStatus : accountStatus;
+  if (other) { other.hidden = true; other.textContent = ''; delete other.dataset.outcome; }
+  if (!target) return;
+  target.textContent = message;
+  target.hidden = !message;
+  if (outcome) target.dataset.outcome = outcome;
+  else delete target.dataset.outcome;
+}
+
+togglePasswordButton?.addEventListener('click', () => {
+  const show = accountPasswordField.type === 'password';
+  accountPasswordField.type = show ? 'text' : 'password';
+  togglePasswordButton.textContent = show ? 'Hide' : 'Show';
+  togglePasswordButton.setAttribute('aria-pressed', String(show));
+  togglePasswordButton.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+});
+
+document.querySelector('#forgetAccountKey')?.addEventListener('click', () => {
+  if (!confirm('Forget the saved Supabase publishable key on this device?')) return;
+  localStorage.removeItem('truvue-publishable-key');
+  accountClient = null;
+  syncSavedKeyUI();
+  showToast('Saved publishable key removed from this browser.');
+});
+
+document.querySelector('#dashGoCases')?.addEventListener('click', () => navigateTo('cases'));
+document.querySelector('#casesGoAccount')?.addEventListener('click', () => navigateTo('account'));
 
 async function setupAccountClient() {
   const key = accountKeyField.value.trim();
-  if (!key || key.startsWith('sb_secret_')) throw new Error('Enter the public Supabase publishable key.');
+  if (!key || key.startsWith('sb_secret_')) {
+    if (keyDetails) keyDetails.open = true;
+    throw new Error('Enter the public Supabase publishable key (never a secret or service role key).');
+  }
   if (accountClient && accountClient.supabaseKey === key) return accountClient;
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   accountClient = createClient(accountProjectUrl, key, { auth: { persistSession: true, autoRefreshToken: true } });
   accountClient.supabaseKey = key;
   localStorage.setItem('truvue-publishable-key', key);
+  if (keyDetailsSummary) keyDetailsSummary.textContent = 'Supabase project connected (change key)';
   return accountClient;
 }
 
@@ -2707,17 +3357,35 @@ async function switchAccount(user) {
   activeCaseId = null;
   caseRecords = [];
   document.querySelector('#accountCaseList').replaceChildren();
-  document.querySelector('#accountButton').textContent = user ? user.email || 'Account' : 'Log in';
+  const cloudStat = document.querySelector('#statCloudCount');
+  if (cloudStat) cloudStat.textContent = '0';
+  const accountButton = document.querySelector('#accountButton');
+  accountButton.textContent = user ? (user.email?.split('@')[0] || 'Account') : 'Log in';
+  accountButton.title = user?.email ? `Signed in as ${user.email}` : 'Log in or create an account';
+  if (authSplit) authSplit.hidden = !!user;
+  if (accountDashboard) accountDashboard.hidden = !user;
+  if (user) {
+    document.querySelector('#accountEmailTitle').textContent = user.email || 'Your account';
+    document.querySelector('#accountAvatar').textContent = (user.email || 'U').slice(0, 1).toUpperCase();
+    document.querySelector('#cloudBannerTitle').textContent = `Signed in as ${user.email || 'account'}`;
+    document.querySelector('#cloudBannerDesc').textContent = 'Manage your private cloud archives, downloads, and uploads in your Account dashboard.';
+    document.querySelector('#casesGoAccount').textContent = 'Open Account dashboard';
+  } else {
+    document.querySelector('#cloudBannerTitle').textContent = 'Sync cases across devices';
+    document.querySelector('#cloudBannerDesc').textContent = 'Sign in on the dedicated Account page to keep private backups in your own Supabase space.';
+    document.querySelector('#casesGoAccount').textContent = 'Log in / Account';
+  }
   document.querySelector('#caseStorageInfo').textContent = user
-    ? 'Cases are saved in this browser for this account. Use Upload open case to copy one to your cloud account.'
+    ? 'Cases are saved in this browser for this account. Open Account to upload or download cloud copies.'
     : 'Cases and files are saved in this browser on this device.';
   document.querySelector('#accountCaseActions').hidden = !user;
   document.querySelector('#signOut').hidden = !user;
   accountForm.hidden = !!user;
   document.querySelector('#legacyCloudPanel').hidden = !!user;
-  accountStatus.textContent = user ? 'Signed in as ' + user.email : 'Sign in to keep your cases in your own cloud space.';
+  setAccountStatus(user ? 'Signed in as ' + user.email : '', user ? 'success' : '');
   if (currentCloud) document.querySelector('#clearResult').click();
   await refreshCases();
+  if (user) refreshAccountCases().catch(() => {});
 }
 
 async function initializeAccount() {
@@ -2727,37 +3395,52 @@ async function initializeAccount() {
     const { data, error } = await client.auth.getUser();
     if (error && error.name !== 'AuthSessionMissingError') throw error;
     if (data.user) await switchAccount(data.user);
-  } catch (error) { accountStatus.textContent = error.message || 'Could not restore the account session.'; }
+  } catch (error) { setAccountStatus(error.message || 'Could not restore the account session.', 'error'); }
 }
 
 async function accountSignIn(create = false) {
+  if (!accountKeyField.value.trim() && keyDetails) keyDetails.open = true;
+  if (!accountForm.reportValidity()) return;
+  if (signInSubmit) signInSubmit.disabled = true;
+  if (signUpButton) signUpButton.disabled = true;
+  setAccountStatus(create ? 'Creating account…' : 'Signing in…');
   try {
     const client = await setupAccountClient();
-    const credentials = { email: document.querySelector('#accountEmail').value.trim(), password: document.querySelector('#accountPassword').value };
+    const credentials = { email: document.querySelector('#accountEmail').value.trim(), password: accountPasswordField.value };
     const { data, error } = create ? await client.auth.signUp(credentials) : await client.auth.signInWithPassword(credentials);
     if (error) throw error;
-    document.querySelector('#accountPassword').value = '';
+    accountPasswordField.value = '';
     if (!data.user || !data.session) {
-      accountStatus.textContent = 'Check your email to confirm the account, then log in.';
+      setAccountStatus('Check your email to confirm the account, then log in.', 'success');
       return;
     }
     await switchAccount(data.user);
-  } catch (error) { accountStatus.textContent = error.message || 'Account request failed.'; }
+    showToast(`Signed in as ${data.user.email}.`);
+  } catch (error) {
+    setAccountStatus(error.message || 'Account request failed.', 'error');
+  } finally {
+    if (signInSubmit) signInSubmit.disabled = false;
+    if (signUpButton) signUpButton.disabled = false;
+  }
 }
-accountForm.addEventListener('submit', event => { event.preventDefault(); accountSignIn(); });
-document.querySelector('#signUp').addEventListener('click', () => {
-  if (accountForm.reportValidity()) accountSignIn(true);
-});
-document.querySelector('#accountButton').addEventListener('click', () => {
-  navigateTo('cases');
-  document.querySelector('#accountPanel').scrollIntoView({ behavior: 'smooth' });
-});
+accountForm.addEventListener('submit', event => { event.preventDefault(); accountSignIn(authMode === 'signup'); });
+signUpButton.addEventListener('click', () => accountSignIn(true));
+document.querySelector('#accountButton').addEventListener('click', () => navigateTo('account'));
 document.querySelector('#signOut').addEventListener('click', async () => {
+  if (reconstructionRunning) {
+    setAccountStatus('Finish the current reconstruction before logging out.', 'error');
+    return;
+  }
+  if (files.length && !confirm('Logging out will clear staged captures from this view. Continue?')) return;
   try {
-    const { error } = await accountClient.auth.signOut();
-    if (error) throw error;
+    if (accountClient) {
+      const { error } = await accountClient.auth.signOut();
+      if (error) throw error;
+    }
+    accountPasswordField.value = '';
     await switchAccount(null);
-  } catch (error) { accountStatus.textContent = error.message || 'Could not log out.'; }
+    showToast('Logged out.');
+  } catch (error) { setAccountStatus(error.message || 'Could not log out.', 'error'); }
 });
 
 async function accountCases() {
@@ -2768,41 +3451,66 @@ async function accountCases() {
   return data;
 }
 async function refreshAccountCases() {
+  const listButton = document.querySelector('#listAccountCases');
+  listButton.disabled = true;
   try {
+    setAccountStatus('Loading your cloud cases…');
     const records = await accountCases();
+    const cloudStat = document.querySelector('#statCloudCount');
+    if (cloudStat) cloudStat.textContent = String(records.length);
     const list = document.querySelector('#accountCaseList');
     list.replaceChildren();
+    if (!records.length) {
+      const empty = document.createElement('div');
+      empty.className = 'case-empty';
+      empty.textContent = 'No cloud cases uploaded to this account yet.';
+      list.append(empty);
+    }
     for (const record of records) {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'view-tool case-item';
-      button.textContent = 'Download ' + record.name;
+      const title = document.createElement('b');
+      title.textContent = '↓ ' + record.name;
+      const meta = document.createElement('small');
+      meta.textContent = [record.reference, record.case_date, 'Download to browser'].filter(Boolean).join(' · ');
+      button.append(title, meta);
       button.addEventListener('click', async () => {
         try {
+          const existing = await caseDatabaseAction('get', record.id);
+          if (existing && !confirm('Replace the local saved copy of this case with the cloud copy?')) return;
+          setAccountStatus('Downloading case…');
           const { data, error } = await accountClient.storage.from('truvue-cases').download(record.archive_key);
           if (error) throw error;
           const imported = await readCaseArchive(data);
           imported.id = record.id;
           await caseDatabaseAction('put', imported);
           await refreshCases();
-          accountStatus.textContent = 'Case downloaded to this browser. Select it above to open.';
-        } catch (error) { accountStatus.textContent = error.message || 'Could not download the case.'; }
+          setAccountStatus('Case downloaded to this browser. Open it on the Cases page.', 'success');
+        } catch (error) { setAccountStatus(error.message || 'Could not download the case.', 'error'); }
       });
       list.append(button);
     }
-    accountStatus.textContent = records.length + ' case(s) in your cloud account.';
-  } catch (error) { accountStatus.textContent = error.message || 'Could not list your cases.'; }
+    setAccountStatus(records.length + ' case(s) in your cloud account.', 'success');
+  } catch (error) {
+    setAccountStatus(error.message || 'Could not list your cases.', 'error');
+  } finally {
+    listButton.disabled = false;
+  }
 }
 document.querySelector('#listAccountCases').addEventListener('click', refreshAccountCases);
 document.querySelector('#syncAccountCase').addEventListener('click', async () => {
+  const syncButton = document.querySelector('#syncAccountCase');
+  syncButton.disabled = true;
   try {
     if (!accountUser || !activeCaseId) throw new Error('Log in and open a saved case first.');
     const record = await caseDatabaseAction('get', activeCaseId);
     if (!record) throw new Error('Save the case before uploading.');
     const archive = archiveCase(record);
-    if (archive.size > 50_000_000) throw new Error('This case exceeds the 50 MB cloud file limit.');
+    if (archive.size > 50_000_000) throw new Error(`This case (${formatSize(archive.size)}) exceeds the 50 MB cloud file limit.`);
+    if (!confirm(`Upload "${record.name}" (${formatSize(archive.size)}) to your private cloud account?`)) return;
     const key = `${accountUser.id}/${record.id}/${crypto.randomUUID()}.truvuecase`;
-    accountStatus.textContent = 'Uploading case…';
+    setAccountStatus(`Uploading case (${formatSize(archive.size)})…`);
     const { error: uploadError } = await accountClient.storage.from('truvue-cases').upload(key, archive, { contentType: 'application/octet-stream' });
     if (uploadError) throw uploadError;
     const { error: rowError } = await accountClient.schema('truvue').from('user_cases').upsert({
@@ -2814,22 +3522,82 @@ document.querySelector('#syncAccountCase').addEventListener('click', async () =>
       throw rowError;
     }
     await refreshAccountCases();
-    accountStatus.textContent = 'Case uploaded to your account.';
-  } catch (error) { accountStatus.textContent = error.message || 'Could not upload the case.'; }
+    setAccountStatus('Case uploaded to your account.', 'success');
+  } catch (error) {
+    setAccountStatus(error.message || 'Could not upload the case.', 'error');
+  } finally {
+    syncButton.disabled = !activeCaseId;
+  }
 });
 
+// Shortcuts & Install dialogs + PWA Service Worker
+const shortcutsDialog = document.querySelector('#shortcutsDialog');
+document.querySelector('#openShortcuts')?.addEventListener('click', () => shortcutsDialog?.showModal());
+document.querySelector('#shortcutsClose')?.addEventListener('click', () => shortcutsDialog?.close());
+document.querySelector('#shortcutsDone')?.addEventListener('click', () => shortcutsDialog?.close());
+
+const installDialog = document.querySelector('#installDialog');
+const installAppBtn = document.querySelector('#installAppBtn');
+const guideInstallBtn = document.querySelector('#guideInstallBtn');
+let deferredInstallPrompt = null;
+const isStandalone = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+if (isStandalone && installAppBtn) installAppBtn.hidden = true;
+
+window.addEventListener('beforeinstallprompt', event => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  if (installAppBtn) installAppBtn.hidden = false;
+});
+window.addEventListener('appinstalled', () => {
+  deferredInstallPrompt = null;
+  if (installAppBtn) installAppBtn.hidden = true;
+  if (guideInstallBtn) { guideInstallBtn.textContent = 'Installed'; guideInstallBtn.disabled = true; }
+  showToast('TruVue installed on this device.');
+});
+async function triggerInstall() {
+  if (deferredInstallPrompt) {
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+    if (outcome === 'accepted' && installAppBtn) installAppBtn.hidden = true;
+    return;
+  }
+  installDialog?.showModal();
+}
+installAppBtn?.addEventListener('click', triggerInstall);
+guideInstallBtn?.addEventListener('click', triggerInstall);
+document.querySelector('#installDialogClose')?.addEventListener('click', () => installDialog?.close());
+document.querySelector('#installDialogDone')?.addEventListener('click', () => installDialog?.close());
+
+// Offline status indicator
+const offlineBadge = document.querySelector('#offlineBadge');
+function syncOnlineState() {
+  if (offlineBadge) offlineBadge.hidden = navigator.onLine !== false;
+}
+window.addEventListener('online', syncOnlineState);
+window.addEventListener('offline', syncOnlineState);
+syncOnlineState();
+
+// Register offline app-shell Service Worker on non-presentation hosts
+if ('serviceWorker' in navigator && !hostedEngine && ['http:', 'https:'].includes(location.protocol)) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  });
+}
+
 const pageDetails = {
-  guide: ['Site guide', 'Learn the TruVue workflow, viewer controls, and case storage.'],
-  capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.'],
-  review: ['3D review', 'Inspect the reconstruction, calibrate its scale, and save the result or report.'],
-  cases: ['Case workspace', 'Find saved cases, reopen results, and manage case backups.'],
+  guide: ['Site guide', 'Learn the TruVue workflow, capture tips, 3D controls, and install steps.', 'WORKFLOW GUIDE'],
+  capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.', '3D RECONSTRUCTION'],
+  review: ['3D review', 'Inspect the reconstruction, calibrate its scale, and save the result or report.', 'MODEL INSPECTION'],
+  cases: ['Case workspace', 'Find saved cases, reopen results, and manage case backups.', 'CASE LIBRARY'],
+  account: ['Account', 'Sign in to access your private cloud cases.', 'PRIVATE ACCOUNT'],
 };
 let currentPage = null;
 
 function pageFromHash() {
   const route = location.hash.replace(/^#\/?/, '').toLowerCase();
   if (Object.hasOwn(pageDetails, route)) return route;
-  return ({ captures: 'capture', workspace: 'capture', review: 'review', exports: 'review' })[route] || 'capture';
+  return ({ captures: 'capture', workspace: 'capture', review: 'review', exports: 'review', login: 'account', signup: 'account' })[route] || 'capture';
 }
 
 function renderPage(page) {
@@ -2838,8 +3606,11 @@ function renderPage(page) {
   currentPage = page;
   document.body.dataset.page = page;
   document.querySelector('#siteGuide').hidden = page !== 'guide';
+  document.querySelector('#accountPanel').hidden = page !== 'account';
   document.querySelector('#pageTitle').textContent = pageDetails[page][0];
   document.querySelector('#pageDescription').textContent = pageDetails[page][1];
+  const kicker = document.querySelector('#pageKicker');
+  if (kicker) kicker.textContent = pageDetails[page][2];
   document.title = 'TruVue — ' + pageDetails[page][0];
   document.querySelectorAll('[data-page-link]').forEach(link => {
     if (link.dataset.pageLink === page) link.setAttribute('aria-current', 'page');
@@ -2856,6 +3627,16 @@ function navigateTo(page) {
   if (location.hash !== '#/' + page) history.pushState(null, '', '#/' + page);
   renderPage(page);
 }
+
+document.querySelectorAll('.guide-jump a').forEach(link => {
+  link.addEventListener('click', event => {
+    const id = link.getAttribute('href');
+    const target = id ? document.querySelector(id) : null;
+    if (!target) return;
+    event.preventDefault();
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+});
 
 window.addEventListener('hashchange', () => renderPage(pageFromHash()));
 window.addEventListener('popstate', () => renderPage(pageFromHash()));
