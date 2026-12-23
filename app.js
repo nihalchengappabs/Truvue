@@ -2441,6 +2441,14 @@ document.addEventListener('keydown', event => {
 // Touch pinch-to-zoom support on 3D canvas
 const activeTouches = new Map();
 let lastPinchDist = null;
+canvas.addEventListener('dblclick', () => {
+  if (!currentCloud || calibratingScale || measuringDistance) return;
+  focusPointLocal = null;
+  cloud.position.set(0, 0, 0);
+  stage.dataset.focused = 'false';
+  updateScaleBar();
+  document.querySelector('#viewHint').textContent = 'Focus reset to scene center · click any point to focus';
+});
 canvas.addEventListener('contextmenu', event => {
   if (currentCloud) event.preventDefault();
 });
@@ -2661,13 +2669,34 @@ function renderInspection() {
   (inspection?.measurements || []).forEach((measurement, index) => {
     const row = document.createElement('div');
     row.className = 'inspection-row';
-    const text = document.createElement('span');
+    const text = document.createElement('button');
+    text.type = 'button';
+    text.className = 'text-button';
+    text.style.textAlign = 'left';
+    text.style.flex = '1';
+    text.title = 'Click to focus 3D view on this measurement';
     text.textContent = measurement.label + ' · ' + measurementText(measurement) + (measurement.note ? ' · ' + measurement.note : '');
+    text.addEventListener('click', () => {
+      if (!currentCloud) return;
+      const mid = new THREE.Vector3(
+        (measurement.start[0] + measurement.end[0]) / 2,
+        (measurement.start[1] + measurement.end[1]) / 2,
+        (measurement.start[2] + measurement.end[2]) / 2,
+      );
+      focusPointLocal = mid;
+      updateFocusedPivot();
+      stage.dataset.focused = 'true';
+      document.querySelector('#viewHint').textContent = `Focused on "${measurement.label}" · double-click canvas to reset focus`;
+    });
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'text-button';
     remove.textContent = 'Remove';
-    remove.addEventListener('click', () => { inspection.measurements.splice(index, 1); renderInspection(); });
+    remove.addEventListener('click', () => {
+      inspection.measurements.splice(index, 1);
+      saveDraftInspection();
+      renderInspection();
+    });
     row.append(text, remove);
     list.append(row);
   });
@@ -2748,6 +2777,7 @@ document.querySelector('#measurementForm').addEventListener('submit', event => {
     start: measurementPoints[0].toArray(), end: measurementPoints[1].toArray(),
     label, note: document.querySelector('#measurementNote').value.trim(),
   });
+  saveDraftInspection();
   closeMeasurement();
   renderInspection();
 });
