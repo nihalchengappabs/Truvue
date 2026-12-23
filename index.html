@@ -598,6 +598,7 @@
 
           <div class="result-controls" id="exports">
             <div class="result-file" id="resultFile"><span class="result-file-icon" aria-hidden="true">◇</span><span id="resultFileText">No output file loaded</span></div>
+            <div class="result-summary-chips" id="resultSummaryChips" hidden></div>
             <div class="result-actions">
               <label class="result-version-control" id="resultVersionControl" hidden>Version
                 <select id="resultVersion">
@@ -632,7 +633,7 @@
                 <div id="snapshotList" class="snapshot-list"></div>
               </div>
               <div class="inspection-col">
-                <label class="inspection-notes">Inspection notes<textarea id="inspectionNotes" rows="4" placeholder="Add observations for this result" disabled></textarea></label>
+                <label class="inspection-notes">Inspection notes <small class="autosave-hint" id="autosaveHint"></small><textarea id="inspectionNotes" rows="4" placeholder="Add observations for this result" disabled></textarea></label>
                 <div class="case-actions inspection-save-actions">
                   <button class="view-tool" id="saveInspection" type="button" disabled>Save inspection to case</button>
                   <button class="primary" id="caseReport" type="button" disabled>Download case report</button>
@@ -1014,6 +1015,7 @@
         <div role="status" aria-atomic="true">
           <b id="processingTitle">Loading point cloud</b>
           <p id="processingDetail"></p>
+          <small class="processing-elapsed" id="processingElapsed"></small>
         </div>
         <ol class="processing-stages" id="processingStages" aria-label="Reconstruction stages" hidden>
           <li data-stage="check">Check readiness</li>

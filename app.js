@@ -14,6 +14,18 @@ const sceneScale = document.querySelector('#sceneScale');
 const sceneScaleLabel = document.querySelector('#sceneScaleLabel');
 const sceneScaleLine = document.querySelector('#sceneScaleLine');
 
+const processingElapsed = document.querySelector('#processingElapsed');
+let processingStartedAt = null;
+let processingTimer = null;
+
+function stopProcessingOverlay() {
+  overlay.classList.remove('show');
+  clearInterval(processingTimer);
+  processingTimer = null;
+  processingStartedAt = null;
+  if (processingElapsed) processingElapsed.textContent = '';
+}
+
 function showProcessing(title, detail, stageName = null, uploadFraction = null) {
   if (processingTitle.textContent !== title) processingTitle.textContent = title;
   if (processingDetail.textContent !== detail) processingDetail.textContent = detail;
@@ -26,6 +38,17 @@ function showProcessing(title, detail, stageName = null, uploadFraction = null) 
   });
   uploadProgress.hidden = uploadFraction === null;
   if (uploadFraction !== null) uploadProgress.value = uploadFraction;
+  if (!overlay.classList.contains('show')) {
+    processingStartedAt = Date.now();
+    if (processingElapsed) processingElapsed.textContent = 'Elapsed: 0s';
+    clearInterval(processingTimer);
+    processingTimer = setInterval(() => {
+      if (!overlay.classList.contains('show') || !processingStartedAt || !processingElapsed) return;
+      const secs = Math.floor((Date.now() - processingStartedAt) / 1000);
+      const mins = Math.floor(secs / 60);
+      processingElapsed.textContent = mins > 0 ? `Elapsed: ${mins}m ${secs % 60}s` : `Elapsed: ${secs}s`;
+    }, 1000);
+  }
   overlay.classList.add('show');
 }
 const mediaInput = document.querySelector('#mediaInput');
@@ -629,7 +652,7 @@ async function loadResult(file) {
     showToast(message, { error: true, title: 'Could not open result' });
     return false;
   } finally {
-    overlay.classList.remove('show');
+    stopProcessingOverlay();
     resultInput.value = '';
   }
 }
@@ -2577,6 +2600,38 @@ function renderInspectionMarkers() {
   }
 }
 
+function draftInspectionKey() {
+  return currentCloud?.sourceIdentity ? `truvue-draft-inspection:${currentCloud.sourceIdentity}` : '';
+}
+
+function saveDraftInspection() {
+  const key = draftInspectionKey();
+  if (!key || !currentCloud) return;
+  try {
+    localStorage.setItem(key, JSON.stringify({
+      measurements: currentCloud.inspection.measurements || [],
+      notes: currentCloud.inspection.notes || '',
+    }));
+    const hint = document.querySelector('#autosaveHint');
+    if (hint) hint.textContent = '· Draft auto-saved';
+  } catch { /* Ignore storage quota errors. */ }
+}
+
+function restoreDraftInspection() {
+  const key = draftInspectionKey();
+  if (!key || !currentCloud) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!saved) return;
+    if (Array.isArray(saved.measurements) && !currentCloud.inspection.measurements.length) {
+      currentCloud.inspection.measurements = saved.measurements;
+    }
+    if (typeof saved.notes === 'string' && !currentCloud.inspection.notes) {
+      currentCloud.inspection.notes = saved.notes;
+    }
+  } catch { /* Ignore corrupt draft. */ }
+}
+
 function resetMeasurementSelection() {
   measuringDistance = false;
   measurementPoints = [];
@@ -2697,7 +2752,10 @@ document.querySelector('#measurementForm').addEventListener('submit', event => {
   renderInspection();
 });
 document.querySelector('#inspectionNotes').addEventListener('input', event => {
-  if (currentCloud) currentCloud.inspection.notes = event.target.value;
+  if (currentCloud) {
+    currentCloud.inspection.notes = event.target.value;
+    saveDraftInspection();
+  }
 });
 function captureInspectionImage() {
   renderer.render(scene, camera);

@@ -1450,8 +1450,23 @@ summary { font-weight: 700; }
 .mid-band i { background: #efbc73; }
 .higher-band i { background: #77ce9c; }
 .quality-summary p, .result-file { font-size: .86rem; color: var(--muted); }
-.result-file { margin-bottom: 10px; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
+.result-file { margin-bottom: 8px; overflow-wrap: anywhere; display: flex; align-items: center; gap: 6px; }
 .result-file.loaded { color: var(--text); font-weight: 500; }
+.result-summary-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.result-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: .78rem;
+  font-weight: 600;
+  color: var(--accent);
+}
+.autosave-hint { font-weight: 500; font-size: .76rem; color: var(--success); margin-left: 6px; }
+.processing-elapsed { display: block; font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 2px; }
 .result-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .result-version-control { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: .84rem; }
 .result-version-control select { padding: 6px 9px; min-height: 36px; font-size: .84rem; }
@@ -1912,6 +1927,12 @@ dialog::backdrop { background: #0a1712c2; backdrop-filter: blur(4px); }
   .page-heading { align-items: flex-start; flex-direction: column; border-radius: 16px; }
   .heading-actions { width: 100%; }
   .heading-actions button { flex: 1; }
+  .viewer-tools { width: 100%; }
+  .tool-group { width: 100%; }
+  .tool-group button { flex: 1 1 auto; min-height: 38px; padding: 6px 8px; font-size: .8rem; }
+  .result-actions { width: 100%; }
+  .result-actions button { flex: 1 1 calc(50% - 4px); }
+  .capture-media-actions button { flex: 1 1 calc(50% - 5px); }
   .viewer-stage { height: 52vh; min-height: 320px; }
   .top-left { display: none; }
   .stage-top-left { top: 8px; left: 8px; }
