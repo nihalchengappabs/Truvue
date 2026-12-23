@@ -3415,14 +3415,14 @@ document.querySelector('#uploadCloudCase').addEventListener('click', async () =>
 });
 // Account sessions use Supabase Auth. Cloud rows and files have user-specific RLS policies.
 const accountProjectUrl = 'https://fsjuplwbemecrvdxhusy.supabase.co';
+// Public Supabase publishable key (safe for frontend use; security is enforced by RLS).
+const accountPublishableKey = 'REPLACE_WITH_YOUR_SUPABASE_PUBLISHABLE_KEY';
 let accountClient = null;
 let accountUser = null;
 const accountStatus = document.querySelector('#accountStatus');
 const accountDashStatus = document.querySelector('#accountDashStatus');
 const accountForm = document.querySelector('#accountForm');
-const accountKeyField = document.querySelector('#accountKey');
-const keyDetails = document.querySelector('#keyDetails');
-const keyDetailsSummary = document.querySelector('#keyDetailsSummary');
+const resetPasswordForm = document.querySelector('#resetPasswordForm');
 const accountPasswordField = document.querySelector('#accountPassword');
 const togglePasswordButton = document.querySelector('#togglePassword');
 const signInSubmit = document.querySelector('#signInSubmit');
@@ -3432,19 +3432,6 @@ const tabSignUp = document.querySelector('#tabSignUp');
 const authSplit = document.querySelector('#authSplit');
 const accountDashboard = document.querySelector('#accountDashboard');
 let authMode = 'login';
-
-function syncSavedKeyUI() {
-  const saved = localStorage.getItem('truvue-publishable-key') || '';
-  accountKeyField.value = saved;
-  if (saved && keyDetails && keyDetailsSummary) {
-    keyDetails.open = false;
-    keyDetailsSummary.textContent = 'Supabase project connected (change key)';
-  } else if (keyDetails && keyDetailsSummary) {
-    keyDetails.open = true;
-    keyDetailsSummary.textContent = 'Supabase project key';
-  }
-}
-syncSavedKeyUI();
 
 function setAuthMode(mode) {
   authMode = mode;
@@ -3497,19 +3484,53 @@ document.querySelector('#dashGoCases')?.addEventListener('click', () => navigate
 document.querySelector('#casesGoAccount')?.addEventListener('click', () => navigateTo('account'));
 
 async function setupAccountClient() {
-  const key = accountKeyField.value.trim();
+  const key = (accountPublishableKey && !accountPublishableKey.startsWith('REPLACE_WITH_'))
+    ? accountPublishableKey
+    : (localStorage.getItem('truvue-publishable-key') || '').trim();
   if (!key || key.startsWith('sb_secret_')) {
-    if (keyDetails) keyDetails.open = true;
-    throw new Error('Enter the public Supabase publishable key (never a secret or service role key).');
+    throw new Error('Account service is not configured yet. Add your Supabase publishable key in app.js.');
   }
   if (accountClient && accountClient.supabaseKey === key) return accountClient;
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm');
   accountClient = createClient(accountProjectUrl, key, { auth: { persistSession: true, autoRefreshToken: true } });
   accountClient.supabaseKey = key;
-  localStorage.setItem('truvue-publishable-key', key);
-  if (keyDetailsSummary) keyDetailsSummary.textContent = 'Supabase project connected (change key)';
+  accountClient.auth.onAuthStateChange((event, session) => {
+    if (event === 'PASSWORD_RECOVERY') {
+      navigateTo('account');
+      if (authSplit) authSplit.hidden = false;
+      if (accountDashboard) accountDashboard.hidden = true;
+      accountForm.hidden = true;
+      if (resetPasswordForm) resetPasswordForm.hidden = false;
+      document.querySelector('#authHeading').textContent = 'Set new password';
+      document.querySelector('#authSubtitle').textContent = 'Enter a new password for your TruVue account.';
+      setAccountStatus('Recovery link verified. Enter your new password below.', 'success');
+    } else if (event === 'SIGNED_IN' && session?.user && !resetPasswordForm?.hidden === false) {
+      switchAccount(session.user).catch(() => {});
+    }
+  });
   return accountClient;
 }
+
+resetPasswordForm?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const newPassword = document.querySelector('#newPasswordInput').value;
+  if (!newPassword || newPassword.length < 6) {
+    setAccountStatus('Password must be at least 6 characters.', 'error');
+    return;
+  }
+  try {
+    const client = await setupAccountClient();
+    const { data, error } = await client.auth.updateUser({ password: newPassword });
+    if (error) throw error;
+    document.querySelector('#newPasswordInput').value = '';
+    resetPasswordForm.hidden = true;
+    accountForm.hidden = false;
+    if (data.user) await switchAccount(data.user);
+    showToast('Password updated successfully.');
+  } catch (error) {
+    setAccountStatus(error.message || 'Could not update password.', 'error');
+  }
+});
 
 async function switchAccount(user) {
   if (accountUser?.id === user?.id) return;
@@ -3552,17 +3573,19 @@ async function switchAccount(user) {
 }
 
 async function initializeAccount() {
-  if (!accountKeyField.value.trim()) return;
   try {
     const client = await setupAccountClient();
     const { data, error } = await client.auth.getUser();
     if (error && error.name !== 'AuthSessionMissingError') throw error;
-    if (data.user) await switchAccount(data.user);
-  } catch (error) { setAccountStatus(error.message || 'Could not restore the account session.', 'error'); }
+    if (data.user && resetPasswordForm?.hidden !== false) await switchAccount(data.user);
+  } catch (error) {
+    if (!String(error.message || '').includes('not configured')) {
+      setAccountStatus(error.message || 'Could not restore the account session.', 'error');
+    }
+  }
 }
 
 async function accountSignIn(create = false) {
-  if (!accountKeyField.value.trim() && keyDetails) keyDetails.open = true;
   if (!accountForm.reportValidity()) return;
   if (signInSubmit) signInSubmit.disabled = true;
   if (signUpButton) signUpButton.disabled = true;
@@ -3778,6 +3801,9 @@ const pageDetails = {
 let currentPage = null;
 
 function pageFromHash() {
+  if (location.hash.includes('access_token=') || location.hash.includes('type=recovery') || location.hash.includes('type=signup')) {
+    return 'account';
+  }
   const route = location.hash.replace(/^#\/?/, '').toLowerCase();
   if (Object.hasOwn(pageDetails, route)) return route;
   return ({ home: 'dashboard', captures: 'capture', workspace: 'capture', review: 'review', exports: 'review', login: 'account', signup: 'account' })[route] || 'dashboard';

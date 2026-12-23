@@ -199,20 +199,19 @@
                   </div>
                 </label>
 
-                <details class="key-details" id="keyDetails" open>
-                  <summary id="keyDetailsSummary">Supabase project key</summary>
-                  <label class="field">
-                    <span class="sr-only">Supabase publishable key</span>
-                    <input id="accountKey" autocomplete="off" placeholder="sb_publishable_…" required />
-                    <small class="field-hint">Use your project’s public <strong>publishable</strong> key from the Supabase dashboard. Never enter a secret or service role key.</small>
-                  </label>
-                </details>
-
                 <div class="auth-submit-row">
                   <button class="primary auth-submit" id="signInSubmit" type="submit">Log in to TruVue</button>
                   <button class="primary auth-submit" id="signUp" type="button" hidden>Create private account</button>
                   <button class="text-button" id="forgotPasswordBtn" type="button">Forgot password?</button>
                 </div>
+              </form>
+
+              <form id="resetPasswordForm" hidden novalidate>
+                <label class="field">
+                  <span>New password</span>
+                  <input id="newPasswordInput" type="password" autocomplete="new-password" minlength="6" placeholder="At least 6 characters" required />
+                </label>
+                <button class="primary auth-submit" id="saveNewPasswordBtn" type="submit">Update password</button>
               </form>
 
               <div class="auth-card-foot">
@@ -288,7 +287,7 @@
                   <li>Logging out clears active view captures and returns to guest storage.</li>
                   <li>Cloud archives require a valid session and never expose other users’ data.</li>
                 </ul>
-                <button class="text-button danger-text" id="forgetAccountKey" type="button">Forget saved publishable key</button>
+                <button class="text-button danger-text" id="forgetAccountKey" type="button" hidden>Forget saved publishable key</button>
               </div>
             </section>
           </div>
