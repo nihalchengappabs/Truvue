@@ -2851,13 +2851,22 @@ document.querySelector('#caseReport').addEventListener('click', async () => {
       '<h2>Inspection notes</h2><p>' + escape(inspection.notes || 'No notes recorded.') + '</p><h2>Captured views</h2>' +
       images.map((url, index) => '<figure><img alt="Captured view ' + (index + 1) + '" src="' + url + '"><figcaption>View ' + (index + 1) + '</figcaption></figure>').join('') +
       '<p>Distances are straight-line estimates from the reconstructed model. Their accuracy depends on reconstruction quality and scale calibration.</p></html>';
-    const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = record.name.replace(/[^a-z0-9_-]+/gi, '_') + '-report.html';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    inspectionMessage('Case report downloaded. Open it in your browser to print or save as PDF.');
+    const printWin = window.open('', '_blank');
+    if (printWin) {
+      printWin.document.open();
+      printWin.document.write(html + '<script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));</script>');
+      printWin.document.close();
+      inspectionMessage('Print-ready PDF report opened. Choose "Save as PDF" in the print dialog.');
+    } else {
+      const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = record.name.replace(/[^a-z0-9_-]+/gi, '_') + '-report.html';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      inspectionMessage('Case report downloaded. Open it in your browser to print or save as PDF.');
+    }
+    recordActivity(`Generated report for "${record.name}"`);
   } catch (error) { inspectionMessage(error.message || 'Could not create the report.'); }
 });
 
