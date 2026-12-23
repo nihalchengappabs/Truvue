@@ -3416,7 +3416,7 @@ document.querySelector('#uploadCloudCase').addEventListener('click', async () =>
 // Account sessions use Supabase Auth. Cloud rows and files have user-specific RLS policies.
 const accountProjectUrl = 'https://fsjuplwbemecrvdxhusy.supabase.co';
 // Public Supabase publishable key (safe for frontend use; security is enforced by RLS).
-const accountPublishableKey = 'REPLACE_WITH_YOUR_SUPABASE_PUBLISHABLE_KEY';
+const accountPublishableKey = 'sb_publishable_DWSn0mUN6TTneA2T4Zhk6w_wG8MNj2S';
 let accountClient = null;
 let accountUser = null;
 const accountStatus = document.querySelector('#accountStatus');
