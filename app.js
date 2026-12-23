@@ -847,8 +847,22 @@ function addCaptures(fileList) {
   const existingNames = new Set(files.map(file => `${file.name}:${file.size}`));
   const unique = accepted.filter(file => !existingNames.has(`${file.name}:${file.size}`));
   if (!unique.length) { showToast(accepted.length ? 'Those photo files are already in this set.' : 'Choose JPG, PNG, WEBP or TIFF photo files.'); return; }
-  unique.forEach(file => files.push({ file, name: file.name, type: file.type, size: file.size, url: URL.createObjectURL(file) }));
+  unique.forEach(file => {
+    const url = URL.createObjectURL(file);
+    const entry = { file, name: file.name, type: file.type, size: file.size, url };
+    files.push(entry);
+    const img = new Image();
+    img.onload = () => {
+      entry.width = img.naturalWidth;
+      entry.height = img.naturalHeight;
+      if (Math.min(img.naturalWidth, img.naturalHeight) < 640) {
+        showToast(`${file.name} is low resolution (${img.naturalWidth}×${img.naturalHeight}). Sharper photos give better 3D detail.`, { title: 'Low resolution photo' });
+      }
+    };
+    img.src = url;
+  });
   updateCaptureList();
+  recordActivity(`Added ${unique.length} photo${unique.length === 1 ? '' : 's'} to capture set`);
   showToast(`${unique.length} capture${unique.length === 1 ? '' : 's'} staged locally. No reconstruction has run.`);
 }
 
