@@ -18,6 +18,15 @@ const processingElapsed = document.querySelector('#processingElapsed');
 let processingStartedAt = null;
 let processingTimer = null;
 
+document.querySelector('#processingCancel')?.addEventListener('click', () => {
+  stopProcessingOverlay();
+  if (reconstructionRunning) {
+    reconstructionRunning = false;
+    updateReconstructionButton({ resetStatus: false });
+    showToast('Processing overlay dismissed. Active GPU jobs can be reconnected.');
+  }
+});
+
 function stopProcessingOverlay() {
   overlay.classList.remove('show');
   clearInterval(processingTimer);
@@ -56,6 +65,7 @@ const videoInput = document.querySelector('#videoInput');
 const resultInput = document.querySelector('#resultInput');
 const bandFilter = document.querySelector('#bandFilter');
 const pointSize = document.querySelector('#pointSize');
+const clipSlider = document.querySelector('#clipSlider');
 const geometryMode = document.querySelector('#geometryMode');
 const dropzone = document.querySelector('#dropzone');
 const files = [];
@@ -277,12 +287,20 @@ function reliabilityBand(score) {
 function applyBandFilter() {
   if (!pointObject) return;
   const { positions, scores } = currentCloud;
+  const maxRadius = clipSlider ? Number(clipSlider.value) * 2.4 : 2.4;
+  const useClip = clipSlider && Number(clipSlider.value) < 0.99;
+  const useBand = Boolean(scores && bandFilter.value !== 'all');
   let visibleCount = positions.length / 3;
-  if (scores && bandFilter.value !== 'all') {
+  if (useBand || useClip) {
     const indices = [];
     const selectedBand = Number(bandFilter.value);
-    for (let i = 0; i < scores.length; i++) {
-      if (reliabilityBand(scores[i]) === selectedBand) indices.push(i);
+    for (let i = 0; i < positions.length / 3; i++) {
+      if (useBand && reliabilityBand(scores[i]) !== selectedBand) continue;
+      if (useClip) {
+        const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+        if (Math.hypot(x, y, z) > maxRadius) continue;
+      }
+      indices.push(i);
     }
     pointObject.geometry.setIndex(indices);
     visibleCount = indices.length;
@@ -295,6 +313,7 @@ function applyBandFilter() {
 }
 
 bandFilter.addEventListener('change', applyBandFilter);
+clipSlider?.addEventListener('input', applyBandFilter);
 
 function updateReliabilitySummary(scores, count) {
   const labels = ['lowerReliability', 'midReliability', 'higherReliability'];
@@ -1594,6 +1613,24 @@ document.querySelector('#maskNext').addEventListener('click', async () => {
   try { await loadMaskReviewPhoto((maskReviewState.index + 1) % maskReviewState.total); }
   catch (error) { maskReviewStatus.textContent = error.message; }
 });
+document.querySelector('#maskCopyNext')?.addEventListener('click', async () => {
+  if (!maskReviewState || maskReviewState.total < 2) return;
+  const review = maskReviewState;
+  const nextIndex = (review.index + 1) % review.total;
+  const blob = await new Promise(resolve => review.maskCanvas.toBlob(resolve, 'image/png'));
+  if (!blob) return;
+  try {
+    await saveCurrentMask();
+    await maskApi(review.job, `/masks/${nextIndex}`, {
+      method: 'PUT', headers: { 'Content-Type': 'image/png' }, body: blob,
+    });
+    review.editedIndices.add(nextIndex);
+    await loadMaskReviewPhoto(nextIndex);
+    maskReviewStatus.textContent = `Copied mask to photo ${nextIndex + 1}.`;
+  } catch (error) {
+    maskReviewStatus.textContent = error.message || 'Could not copy mask.';
+  }
+});
 document.querySelector('#maskKeep').addEventListener('click', () => setMaskBrushMode('keep'));
 document.querySelector('#maskRemove').addEventListener('click', () => setMaskBrushMode('remove'));
 document.querySelector('#maskReset').addEventListener('click', () => {
@@ -2024,6 +2061,7 @@ function syncModes() {
   stage.dataset.loaded = String(Boolean(currentCloud));
   stage.dataset.scored = String(Boolean(currentCloud?.scores));
   pointSize.disabled = !currentCloud || displayMode === 'surface';
+  if (clipSlider) clipSlider.disabled = !currentCloud || displayMode === 'surface';
   geometryMode.disabled = !currentCloud?.meshGeometry;
   geometryMode.value = displayMode;
   bandFilter.disabled = !currentCloud?.scores || displayMode === 'surface';
@@ -2998,6 +3036,19 @@ function renderCases() {
   renderInspection();
   renderDashboard();
   caseVersions.replaceChildren();
+  const detailCard = document.querySelector('#caseDetailCard');
+  const detailGrid = document.querySelector('#caseDetailGrid');
+  if (detailCard && detailGrid) {
+    detailCard.hidden = !active;
+    if (active) {
+      detailGrid.innerHTML = `
+        <div><span>Case</span><b>${escapeHtml(active.name)}</b></div>
+        <div><span>Reference</span><b>${escapeHtml(active.reference || '—')}</b></div>
+        <div><span>Date</span><b>${escapeHtml(active.date || '—')}</b></div>
+        <div><span>Captures / Results</span><b>${(active.captures || []).length} photos · ${(active.versions || []).length} results</b></div>
+      `;
+    }
+  }
   document.querySelector('#syncAccountCase').disabled = !active;
   if (active) {
     for (const version of [...active.versions].reverse()) {
