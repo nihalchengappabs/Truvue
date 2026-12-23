@@ -28,6 +28,7 @@
         <span class="brand-text">TruVue</span>
       </a>
       <nav class="top-nav" aria-label="Workspace">
+        <a href="#/dashboard" data-page-link="dashboard">Home</a>
         <a href="#/capture" data-page-link="capture">Reconstruct<span class="nav-count" id="sceneNavCount" hidden>0</span></a>
         <a href="#/review" data-page-link="review">3D review</a>
         <a href="#/cases" data-page-link="cases">Cases</a>
@@ -55,6 +56,58 @@
         <div class="heading-actions">
           <button type="button" class="hero-secondary" id="trySampleHero">Try sample 3D model</button>
           <button type="button" class="hero-primary" id="openSavedModel">Open saved 3D model ↗</button>
+        </div>
+      </section>
+
+      <!-- ============================================================
+           PAGE: DASHBOARD (HOME OVERVIEW)
+           ============================================================ -->
+      <section class="dashboard-page" id="dashboardPanel" hidden aria-label="TruVue dashboard">
+        <div class="dash-quick-grid">
+          <button type="button" class="panel dash-action-card" id="dashQuickCapture">
+            <span class="dash-action-icon" aria-hidden="true">+</span>
+            <strong>New reconstruction</strong>
+            <small>Upload 3–60 photos or video</small>
+          </button>
+          <button type="button" class="panel dash-action-card" id="dashQuickSample">
+            <span class="dash-action-icon" aria-hidden="true">⌖</span>
+            <strong>Try sample 3D model</strong>
+            <small>Explore viewer offline</small>
+          </button>
+          <button type="button" class="panel dash-action-card" id="dashQuickImport">
+            <span class="dash-action-icon" aria-hidden="true">↑</span>
+            <strong>Open saved 3D model</strong>
+            <small>Load .ply or .json file</small>
+          </button>
+          <button type="button" class="panel dash-action-card" id="dashQuickCases">
+            <span class="dash-action-icon" aria-hidden="true">▤</span>
+            <strong>Manage cases</strong>
+            <small>Search, export, or sync</small>
+          </button>
+        </div>
+
+        <div class="dash-columns">
+          <section class="panel dash-section">
+            <div class="case-heading">
+              <div>
+                <div class="section-kicker">RECENT WORK</div>
+                <h2>Recent cases</h2>
+              </div>
+              <a class="inline-link" href="#/cases">View all →</a>
+            </div>
+            <div id="dashRecentCases" class="case-list"></div>
+          </section>
+
+          <section class="panel dash-section">
+            <div class="case-heading">
+              <div>
+                <div class="section-kicker">TIMELINE</div>
+                <h2>Recent activity</h2>
+              </div>
+              <button type="button" class="text-button" id="clearActivityBtn">Clear</button>
+            </div>
+            <ul id="dashActivityList" class="activity-list"></ul>
+          </section>
         </div>
       </section>
 

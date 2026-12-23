@@ -2973,6 +2973,7 @@ function renderCases() {
   document.querySelector('#deleteCase').disabled = !active;
   document.querySelector('#uploadCloudCase').disabled = !active;
   renderInspection();
+  renderDashboard();
   caseVersions.replaceChildren();
   document.querySelector('#syncAccountCase').disabled = !active;
   if (active) {
@@ -3674,6 +3675,7 @@ if ('serviceWorker' in navigator && !hostedEngine && ['http:', 'https:'].include
 }
 
 const pageDetails = {
+  dashboard: ['TruVue dashboard', 'Recent cases, activity timeline, and quick actions.', 'WORKSPACE OVERVIEW'],
   guide: ['Site guide', 'Learn the TruVue workflow, capture tips, 3D controls, and install steps.', 'WORKFLOW GUIDE'],
   capture: ['Reconstruction workspace', 'Add overlapping photos or video to build a 3D scene for review.', '3D RECONSTRUCTION'],
   review: ['3D review', 'Inspect the reconstruction, calibrate its scale, and save the result or report.', 'MODEL INSPECTION'],
@@ -3685,14 +3687,87 @@ let currentPage = null;
 function pageFromHash() {
   const route = location.hash.replace(/^#\/?/, '').toLowerCase();
   if (Object.hasOwn(pageDetails, route)) return route;
-  return ({ captures: 'capture', workspace: 'capture', review: 'review', exports: 'review', login: 'account', signup: 'account' })[route] || 'capture';
+  return ({ home: 'dashboard', captures: 'capture', workspace: 'capture', review: 'review', exports: 'review', login: 'account', signup: 'account' })[route] || 'dashboard';
 }
+
+function recordActivity(text) {
+  try {
+    const key = 'truvue-activity:' + (accountUser?.id || 'local');
+    const list = JSON.parse(localStorage.getItem(key) || '[]');
+    list.unshift({ text, at: new Date().toISOString() });
+    localStorage.setItem(key, JSON.stringify(list.slice(0, 25)));
+    renderDashboard();
+  } catch { /* Ignore storage errors. */ }
+}
+
+function renderDashboard() {
+  const recentEl = document.querySelector('#dashRecentCases');
+  if (recentEl) {
+    recentEl.replaceChildren();
+    const top = [...caseRecords].sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || '')).slice(0, 4);
+    if (!top.length) {
+      const empty = document.createElement('div');
+      empty.className = 'case-empty';
+      empty.textContent = 'No saved cases yet. Create one in Cases or start a new reconstruction.';
+      recentEl.append(empty);
+    } else {
+      for (const item of top) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'view-tool case-item';
+        const b = document.createElement('b');
+        b.textContent = item.name;
+        const small = document.createElement('small');
+        small.textContent = [item.reference, item.date, `${item.versions.length} result${item.versions.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ');
+        btn.append(b, small);
+        btn.addEventListener('click', async () => {
+          await openSavedCase(item.id);
+          navigateTo(item.versions.length ? 'review' : 'cases');
+        });
+        recentEl.append(btn);
+      }
+    }
+  }
+  const actEl = document.querySelector('#dashActivityList');
+  if (actEl) {
+    actEl.replaceChildren();
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem('truvue-activity:' + (accountUser?.id || 'local')) || '[]'); } catch {}
+    if (!list.length) {
+      const li = document.createElement('li');
+      li.className = 'activity-item';
+      li.textContent = 'No recent activity recorded yet.';
+      actEl.append(li);
+    } else {
+      for (const entry of list.slice(0, 8)) {
+        const li = document.createElement('li');
+        li.className = 'activity-item';
+        const span = document.createElement('span');
+        span.textContent = entry.text;
+        const small = document.createElement('small');
+        small.textContent = new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        li.append(span, small);
+        actEl.append(li);
+      }
+    }
+  }
+}
+
+document.querySelector('#dashQuickCapture')?.addEventListener('click', () => navigateTo('capture'));
+document.querySelector('#dashQuickSample')?.addEventListener('click', loadSampleModel);
+document.querySelector('#dashQuickImport')?.addEventListener('click', openResultPicker);
+document.querySelector('#dashQuickCases')?.addEventListener('click', () => navigateTo('cases'));
+document.querySelector('#clearActivityBtn')?.addEventListener('click', () => {
+  try { localStorage.removeItem('truvue-activity:' + (accountUser?.id || 'local')); } catch {}
+  renderDashboard();
+});
 
 function renderPage(page) {
   if (page === currentPage) return;
   if (reviewPanel.classList.contains('expanded')) setViewerExpanded(false);
   currentPage = page;
   document.body.dataset.page = page;
+  document.querySelector('#dashboardPanel').hidden = page !== 'dashboard';
   document.querySelector('#siteGuide').hidden = page !== 'guide';
   document.querySelector('#accountPanel').hidden = page !== 'account';
   document.querySelector('#pageTitle').textContent = pageDetails[page][0];
