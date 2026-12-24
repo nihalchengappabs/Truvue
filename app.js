@@ -1119,10 +1119,27 @@ function updateModeHint() {
 reconstructionProfile.addEventListener('change', updateModeHint);
 updateModeHint();
 const isolateForeground = document.querySelector('#isolateForeground');
+const maskModeChoice = document.querySelector('#maskModeChoice');
+function getMaskReviewMode() {
+  return document.querySelector('input[name="maskReviewMode"]:checked')?.value || 'auto';
+}
+function syncMaskModeChoice() {
+  if (maskModeChoice) maskModeChoice.hidden = !isolateForeground.checked;
+}
+isolateForeground.checked = sessionStorage.getItem('truvue-isolate-foreground') === 'true';
+const savedMaskMode = sessionStorage.getItem('truvue-mask-review-mode') || 'auto';
+const savedMaskRadio = document.querySelector(`input[name="maskReviewMode"][value="${savedMaskMode}"]`);
+if (savedMaskRadio) savedMaskRadio.checked = true;
+syncMaskModeChoice();
+isolateForeground.addEventListener('change', () => {
+  sessionStorage.setItem('truvue-isolate-foreground', String(isolateForeground.checked));
+  syncMaskModeChoice();
+});
+document.querySelectorAll('input[name="maskReviewMode"]').forEach(radio => {
+  radio.addEventListener('change', () => sessionStorage.setItem('truvue-mask-review-mode', getMaskReviewMode()));
+});
 const hostedEnginePath = document.querySelector('meta[name="truvue-engine"]')?.content;
 const hostedEngine = hostedEnginePath ? new URL(hostedEnginePath, location.href).href : '';
-isolateForeground.checked = sessionStorage.getItem('truvue-isolate-foreground') === 'true';
-isolateForeground.addEventListener('change', () => sessionStorage.setItem('truvue-isolate-foreground', String(isolateForeground.checked)));
 engineUrlInput.value = sessionStorage.getItem('truvue-engine-url') || '';
 engineKeyInput.value = sessionStorage.getItem('truvue-engine-key') || '';
 engineUrlInput.addEventListener('input', () => {
@@ -1513,18 +1530,22 @@ async function waitForMaskReview(job, headers) {
   throw new Error('AI mask generation took longer than 45 minutes. Reconnect to check the job.');
 }
 
-async function reviewAndStart(job, headers, total) {
+async function reviewAndStart(job, headers, total, autoApprove = false) {
   const maskStatus = await waitForMaskReview(job, headers);
   total = maskStatus.totalImages || total;
-  overlay.classList.remove('show');
-  const approved = await openMaskReview(job, headers, total);
-  if (!approved) {
-    await fetch(`${job.endpoint}/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE', headers });
-    rememberJob(null);
-    engineStatus.textContent = 'AI mask review canceled. Original photos remain selected.';
-    return false;
+  if (!autoApprove) {
+    overlay.classList.remove('show');
+    const approved = await openMaskReview(job, headers, total);
+    if (!approved) {
+      await fetch(`${job.endpoint}/jobs/${encodeURIComponent(job.id)}`, { method: 'DELETE', headers });
+      rememberJob(null);
+      engineStatus.textContent = 'AI mask review canceled. Original photos remain selected.';
+      return false;
+    }
+    await saveCurrentMask();
+  } else {
+    showProcessing('Applying AI masks', 'Auto-approving AI foreground masks and starting reconstruction…', 'focus');
   }
-  await saveCurrentMask();
   await maskApi(job, '/approve-masks', { method: 'POST' });
   const started = await maskApi(job, '/start', { method: 'POST' });
   if (!started.ok) throw new Error(await responseError(started));
@@ -1784,13 +1805,14 @@ async function startReconstruction() {
       }
     }
     if (isolateForeground.checked) {
-      const reviewJob = { id: job.id, endpoint, maskReview: true };
+      const autoApprove = getMaskReviewMode() === 'auto';
+      const reviewJob = { id: job.id, endpoint, maskReview: !autoApprove };
       rememberJob(reviewJob);
-      showProcessing('Preparing AI masks', 'The photos are uploaded. Creating masks for your review…', 'focus');
+      showProcessing('Preparing AI masks', autoApprove ? 'Creating AI masks and starting reconstruction automatically…' : 'The photos are uploaded. Creating masks for your review…', 'focus');
       const prepared = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/prepare-masks`, { method: 'POST', headers });
       if (!prepared.ok) throw new Error(await responseError(prepared));
       uploadJobId = null;
-      await reviewAndStart(reviewJob, headers, photos.length);
+      await reviewAndStart(reviewJob, headers, photos.length, autoApprove);
     } else {
       showProcessing('Starting reconstruction', 'All photos received. Requesting a GPU job…', 'sparse');
       const startedJob = await fetch(`${endpoint}/jobs/${encodeURIComponent(job.id)}/start`, { method: 'POST', headers });

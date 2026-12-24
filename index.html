@@ -781,10 +781,14 @@
               <label class="focus-option">
                 <input id="isolateForeground" type="checkbox" />
                 <span>
-                  <b>Review AI background removal <span class="mini-badge">Enhanced editor</span></b>
-                  <small>Preview AI masks with cutout view, zoom, undo/redo, live brush ring, and filmstrip before reconstruction. Original photos stay unchanged.</small>
+                  <b>AI background removal <span class="mini-badge">Auto or Manual</span></b>
+                  <small>Isolate the main object from background clutter. Original photos stay unchanged.</small>
                 </span>
               </label>
+              <div class="mask-mode-choice" id="maskModeChoice" hidden role="radiogroup" aria-label="AI mask review mode">
+                <label class="radio-card"><input type="radio" name="maskReviewMode" value="auto" checked /><span><b>Auto AI</b><small>Apply AI masks and reconstruct immediately</small></span></label>
+                <label class="radio-card"><input type="radio" name="maskReviewMode" value="manual" /><span><b>Manual review</b><small>Inspect and brush each photo before reconstructing</small></span></label>
+              </div>
 
               <button class="primary reconstruct-button" id="reconstructButton" type="button" disabled>Reconstruct from photos</button>
               <p class="engine-status" id="engineStatus" role="status" aria-live="polite">Connect the GPU engine, then select at least three overlapping photos.</p>

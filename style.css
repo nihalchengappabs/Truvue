@@ -938,6 +938,23 @@ body[data-page="guide"] #openSavedModel { display: none; }
 .focus-option span { display: grid; gap: 2px; }
 .focus-option b { font-size: .9rem; }
 .focus-option small { font-size: .8rem; line-height: 1.42; }
+.mask-mode-choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.radio-card {
+  display: flex !important;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-soft);
+  font-weight: 400 !important;
+  cursor: pointer;
+}
+.radio-card:has(input:checked) { border-color: var(--accent); background: var(--surface); }
+.radio-card input { margin: 3px 0 0; accent-color: var(--accent); }
+.radio-card span { display: grid; gap: 2px; }
+.radio-card b { font-size: .86rem; color: var(--text); }
+.radio-card small { font-size: .76rem; color: var(--muted); line-height: 1.35; }
 
 .reconstruct-button { min-height: 48px; font-size: 1rem; width: 100%; }
 .engine-status { font-size: .86rem; overflow-wrap: anywhere; }
