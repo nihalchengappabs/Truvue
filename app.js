@@ -4054,7 +4054,7 @@ document.querySelectorAll('.guide-jump a').forEach(link => {
 window.addEventListener('hashchange', () => renderPage(pageFromHash()));
 window.addEventListener('popstate', () => renderPage(pageFromHash()));
 renderPage(pageFromHash());
-if (!location.hash) history.replaceState(null, '', '#/capture');
+if (!location.hash) history.replaceState(null, '', '#/dashboard');
 initializeAccount().finally(() => refreshCases().catch(error => caseMessage(error.message || 'Browser storage is unavailable.', true)));
 
 if (activeJob?.completed && currentPage !== 'review') {
