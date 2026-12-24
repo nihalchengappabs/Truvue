@@ -197,6 +197,12 @@
                     <input id="accountPassword" type="password" autocomplete="current-password" minlength="6" placeholder="At least 6 characters" required />
                     <button class="password-toggle" id="togglePassword" type="button" aria-label="Show password" aria-pressed="false">Show</button>
                   </div>
+                  <small class="field-hint" id="passwordRuleHint" hidden>Use 8+ characters with at least 1 uppercase, 1 lowercase, and 1 number.</small>
+                </label>
+
+                <label class="field" id="confirmPasswordField" hidden>
+                  <span>Confirm password</span>
+                  <input id="accountPasswordConfirm" type="password" autocomplete="new-password" placeholder="Re-enter your password" />
                 </label>
 
                 <div class="auth-submit-row">

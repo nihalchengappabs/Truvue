@@ -1296,6 +1296,7 @@ function updateMaskZoomUI() {
   const zoom = maskReviewState.zoom || 1;
   maskCanvasStage.style.transform = zoom === 1 ? '' : `scale(${zoom})`;
   maskCanvasStage.style.transformOrigin = 'center center';
+  maskPreviewWrap?.classList.toggle('is-zoomed', zoom > 1);
   if (maskZoomLabel) maskZoomLabel.textContent = `${Math.round(zoom * 100)}%`;
 }
 
@@ -3460,6 +3461,16 @@ function setAuthMode(mode) {
   if (signUpButton) signUpButton.hidden = !creating;
   const forgotBtn = document.querySelector('#forgotPasswordBtn');
   if (forgotBtn) forgotBtn.hidden = creating;
+  const confirmField = document.querySelector('#confirmPasswordField');
+  const confirmInput = document.querySelector('#accountPasswordConfirm');
+  const ruleHint = document.querySelector('#passwordRuleHint');
+  const authCard = document.querySelector('.auth-card');
+  if (authCard) authCard.dataset.mode = mode;
+  if (confirmField) confirmField.hidden = !creating;
+  if (confirmInput) confirmInput.required = creating;
+  if (ruleHint) ruleHint.hidden = !creating;
+  accountPasswordField.minLength = creating ? 8 : 6;
+  accountPasswordField.placeholder = creating ? '8+ chars, upper, lower & number' : 'At least 6 characters';
   accountPasswordField.autocomplete = creating ? 'new-password' : 'current-password';
   setAccountStatus('');
 }
@@ -3601,6 +3612,18 @@ async function initializeAccount() {
 
 async function accountSignIn(create = false) {
   if (!accountForm.reportValidity()) return;
+  if (create) {
+    const pw = accountPasswordField.value;
+    const confirmPw = document.querySelector('#accountPasswordConfirm')?.value || '';
+    if (pw.length < 8 || !/[A-Z]/.test(pw) || !/[a-z]/.test(pw) || !/[0-9]/.test(pw)) {
+      setAccountStatus('Password must be 8+ characters with at least 1 uppercase letter, 1 lowercase letter, and 1 number.', 'error');
+      return;
+    }
+    if (pw !== confirmPw) {
+      setAccountStatus('Passwords do not match. Re-enter your password.', 'error');
+      return;
+    }
+  }
   if (signInSubmit) signInSubmit.disabled = true;
   if (signUpButton) signUpButton.disabled = true;
   setAccountStatus(create ? 'Creating account…' : 'Signing in…');
