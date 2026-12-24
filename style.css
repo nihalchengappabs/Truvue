@@ -2003,16 +2003,16 @@ dialog::backdrop { background: #0a1712c2; backdrop-filter: blur(4px); }
   .result-actions { width: 100%; }
   .result-actions button { flex: 1 1 calc(50% - 4px); }
   .capture-media-actions button { flex: 1 1 calc(50% - 5px); }
-  .viewer-stage { height: 52vh; min-height: 320px; }
+  .viewer-stage { height: 52vh; min-height: 340px; }
   .top-left { display: none; }
-  .stage-top-left { top: 8px; left: 8px; }
+  .stage-top-left { top: 48px; left: 8px; }
   .viewer-navigation { top: 8px; right: 8px; gap: 2px; padding: 3px; }
   .viewer-navigation button { width: 30px; height: 30px; min-height: 30px; font-size: .92rem; }
-  .camera-presets { bottom: 42px; max-width: calc(100% - 16px); overflow-x: auto; }
+  .camera-presets { bottom: 38px; max-width: calc(100% - 16px); overflow-x: auto; }
   .camera-presets button { padding: 3px 7px; font-size: .7rem; }
-  .navigation-hint { left: 10px; right: 10px; bottom: 8px; font-size: .68rem; text-align: center; }
-  .scene-scale { right: 10px; bottom: 82px; min-width: 96px; }
-  .stage-note { bottom: 132px; left: 10px; right: 10px; max-width: none; font-size: .72rem; }
+  .navigation-hint { left: 8px; right: 8px; bottom: 8px; font-size: .68rem; text-align: center; }
+  .scene-scale { top: 48px; right: 8px; bottom: auto; min-width: 96px; }
+  .stage-note { bottom: 76px; left: 8px; right: 8px; max-width: none; font-size: .72rem; }
   .point-total { margin-left: 0; }
   .mask-review-dialog { width: 100vw; max-height: 100dvh; height: 100dvh; border-radius: 0; }
   .mask-preview-wrap { height: 42vh; }
