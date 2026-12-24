@@ -145,7 +145,7 @@ button:disabled, select:disabled {
   font-weight: 700;
 }
 .primary:hover:not(:disabled) { background: var(--action-hover); border-color: #7eb469; }
-.primary:disabled { background: #dbe5d6; border-color: #c2cebc; color: #3d4f45; opacity: .76; }
+.primary:disabled { background: #e2e6e0; border-color: #cbd2c8; color: #5a6860; opacity: .7; }
 
 .text-button {
   background: transparent;
@@ -472,6 +472,7 @@ body[data-page="guide"] #openSavedModel { display: none; }
 }
 .mini-badge {
   display: inline-block;
+  width: fit-content;
   margin-left: 4px;
   padding: 1px 7px;
   border-radius: 999px;
@@ -1575,6 +1576,7 @@ summary { font-weight: 700; }
    GUIDE PAGE
    ============================================================ */
 .site-guide { display: grid; gap: 20px; }
+.site-guide [id^="guide-"] { scroll-margin-top: 82px; }
 .guide-jump { display: flex; flex-wrap: wrap; gap: 8px; }
 .guide-jump a {
   padding: 6px 14px;

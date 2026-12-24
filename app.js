@@ -2441,6 +2441,7 @@ document.querySelector('#clearResult').addEventListener('click', () => {
   document.querySelector('#downloadCloud').disabled = true;
   document.querySelector('#downloadMesh').disabled = true;
   document.querySelector('#stageNote').querySelector('span:last-child').textContent = '';
+  document.querySelector('#inspectionStatus').textContent = '';
   drawCloud();
 });
 
@@ -2453,7 +2454,7 @@ function setViewerExpanded(expanded) {
   for (const element of document.querySelectorAll('.topbar, .page-heading, .right-column')) {
     element.inert = expanded;
   }
-  focusButton.textContent = expanded ? 'Exit expanded view' : 'Expand viewer';
+  focusButton.textContent = expanded ? 'Exit expanded' : 'Expand';
   focusButton.setAttribute('aria-pressed', String(expanded));
 }
 
@@ -3457,6 +3458,8 @@ function setAuthMode(mode) {
     : 'Log in to access your private cloud cases.';
   if (signInSubmit) signInSubmit.hidden = creating;
   if (signUpButton) signUpButton.hidden = !creating;
+  const forgotBtn = document.querySelector('#forgotPasswordBtn');
+  if (forgotBtn) forgotBtn.hidden = creating;
   accountPasswordField.autocomplete = creating ? 'new-password' : 'current-password';
   setAccountStatus('');
 }
